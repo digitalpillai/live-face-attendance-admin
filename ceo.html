@@ -1,21 +1,14 @@
 <!doctype html>
-<!-- ceo.html | Version: V2
-     Live Face Attendance - Live attendance of all showrooms, for the CEO.
-     V1: one line per showroom (Total Employees, Present, Absent, Leave, Permissions, Week Off) for any day;
-         click a showroom to see each person's check-in and check-out. Today's numbers refresh every 30 seconds.
-         Works with a view-only login (sees every showroom), the master admin login (every showroom) and
-         HR logins (their own showrooms only). Needs 13_leave_and_live.sql in Supabase.
-     V2: team managers and showroom managers can open it too (their own team only), logging in with their
-         mobile number and app password. Needs 14_teams_faces_reminders.sql for managers.
-     Hosted free on GitHub Pages next to the admin dashboard (index.html). It uses the Supabase PUBLISHABLE key,
-     which is safe to be public: the data is protected by the login and the security rules in Supabase.
-     Never put the Supabase SECRET key in this file. -->
+<!-- ceo.html | Version: V7 (published copy, scrambled; the readable copy is kept private) -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-k3EemMSIkiU52lWPctqSVTLBG605gXBjbI1A3KNwQJI='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://gtfpfdpzochswytajkhk.supabase.co wss://gtfpfdpzochswytajkhk.supabase.co; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'none'; media-src 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>Live Attendance - All Showrooms</title>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="lib/supabase-2.118.0.js" integrity="sha384-T7zN89u1FwsHmvQ6+Y/ywyo3LBlY10doZRLuyaRipTLHcPDNpyTOKk6U/J0gW14N"></script>
+  <script src="lib/security-v1.js" integrity="sha384-QxYsOJ3GmHwnGa2zI4Xlb6A4uSFLaQTTRufeqmJdjiO0FEOOqXdn3CKaGVbecRP1"></script>
   <style>
     :root {
       --bg: #f4f5fa; --card: #ffffff; --text: #1f2330; --muted: #6b7280; --line: #e5e7eb;
@@ -53,6 +46,21 @@
     .btn { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--primary); background: var(--primary); color: #fff;
       cursor: pointer; font-size: 14px; }
     .btn.light { background: #fff; color: var(--primary); }
+    .person { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer;
+      text-align: left; text-decoration: underline dotted; text-underline-offset: 3px; }
+    .linkbtn { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; color: var(--primary); cursor: pointer; text-decoration: underline; }
+    dialog#faceDialog { border: 0; border-radius: 12px; padding: 18px; width: min(440px, 94vw); color: var(--text); }
+    dialog#faceDialog::backdrop { background: rgba(0, 0, 0, .45); }
+    .face-pair { display: flex; gap: 12px; align-items: flex-start; }
+    .face-pair figure { flex: 1 1 0; margin: 0; min-width: 0; }
+    .face-pair img, .face-one img { display: block; width: 100%; border-radius: 8px; background: #eef0f4; }
+    .face-one { max-width: 320px; }
+    .looks-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 6px; }
+    .looks-grid figure { margin: 0; min-width: 0; }
+    .looks-grid img { display: block; width: 100%; border-radius: 8px; background: #eef0f4; }
+    .looks-grid figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .face-pair figcaption, .face-one figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .okmsg { color: var(--green); font-size: 14px; margin-top: 8px; }
     .btn.icon { padding: 8px 11px; font-weight: 700; }
     .btn:disabled { opacity: .5; cursor: default; }
     .datebar .grow { flex: 1 1 auto; }
@@ -128,6 +136,28 @@
     .muted { color: var(--muted); font-size: 13px; }
     .legend { color: var(--muted); font-size: 12px; margin: 10px 0 0; line-height: 1.5; }
 
+    /* V4: Messages */
+    .form label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+    .form input[type=text], .form textarea { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px;
+      font: inherit; background: #fff; color: var(--text); }
+    .form textarea { min-height: 120px; resize: vertical; }
+    .count { font-size: 12px; color: var(--muted); text-align: right; margin-top: 2px; }
+    .ring-note { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; border-radius: 8px; padding: 8px 10px; font-size: 13px; margin: 10px 0; }
+    .soft-note { background: #f1f5f9; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13px; margin: 10px 0; }
+    .sent { border-top: 1px solid var(--line); padding: 12px 0; }
+    .sent:first-child { border-top: 0; padding-top: 4px; }
+    .sent .top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+    .sent .title { font-weight: 700; }
+    .sent .when { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .sent .body { font-size: 14px; margin: 4px 0; white-space: pre-line; }
+    .sent .meta { font-size: 12px; color: var(--muted); }
+    .sent .foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+    dialog#msgDialog { border: 0; border-radius: 12px; padding: 18px; width: min(520px, 94vw); color: var(--text); }
+    dialog#msgDialog::backdrop { background: rgba(0, 0, 0, .45); }
+    ul.readers { list-style: none; margin: 4px 0 12px; padding: 0; max-height: 45vh; overflow: auto; font-size: 14px; }
+    ul.readers li { padding: 7px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10px; }
+    ul.readers li .muted { white-space: nowrap; }
+
     /* Login */
     .login { max-width: 380px; margin: 60px auto; }
     .login h2 { margin: 0 0 4px; font-size: 18px; }
@@ -158,10 +188,26 @@
       .datebar .pick { flex: 1 1 100%; }
       header .who { display: none; }
     }
+    /* V6: the 2-step login (security-v1.js) */
+    #twoStepView .card, #tsDialog { max-width: 520px; }
+    #twoStepView label, #tsDialog label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+    #twoStepView button, #tsDialog button { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--primary);
+      background: var(--primary); color: #fff; cursor: pointer; font-size: 14px; }
+    #twoStepView button.secondary, #tsDialog button.secondary { background: #fff; color: var(--primary); }
+    #twoStepView button:disabled, #tsDialog button:disabled { opacity: .5; cursor: default; }
+    .ls-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .ls-code { font-size: 22px; letter-spacing: 3px; max-width: 170px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .ls-steps { padding-left: 20px; line-height: 1.55; margin: 8px 0; }
+    .ls-qrbox { margin: 6px 0 4px 20px; }
+    .ls-qr { background: #fff; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+    .ls-secret code { user-select: all; font-size: 14px; }
+    .msg { font-size: 14px; margin-top: 8px; min-height: 1em; }
+    .msg.ok { color: var(--green); }
+    .msg.bad { color: var(--red); }
   </style>
 </head>
 <body>
-  <!-- ======================= Login ======================= -->
+  
   <main id="loginView" class="hidden">
     <div class="card login">
       <h2>Live Attendance</h2>
@@ -174,10 +220,20 @@
         <div style="margin-top:16px"><button id="loginBtn" class="btn" type="submit">Log in</button></div>
         <div id="loginError" class="error"></div>
       </form>
+      <p style="margin:14px 0 0"><button id="forgotLink" type="button" class="linkbtn">Forgot password?</button></p>
+      <div id="forgotBox" class="hidden">
+        <label for="forgotEmail">Your registered email ID</label>
+        <input id="forgotEmail" type="email" autocomplete="email" placeholder="ceo@gmail.com">
+        <div style="margin-top:10px"><button id="forgotBtn" class="btn" type="button">Email my password</button></div>
+        <div id="forgotMsg" class="error"></div>
+      </div>
     </div>
   </main>
 
-  <!-- ======================= Page ======================= -->
+  
+  <main id="twoStepView" class="hidden"></main>
+
+  
   <div id="appView" class="hidden">
     <header>
       <div>
@@ -186,13 +242,15 @@
       </div>
       <div class="right">
         <span id="who" class="who"></span>
+        <button id="msgLink" type="button" class="hidden">Messages</button>
         <a id="adminLink" href="index.html" class="hidden">Admin dashboard</a>
+        <button id="twoStepBtn" type="button" class="hidden" title="My 2-step login">2-step login</button>
         <button id="logoutBtn" type="button">Log out</button>
       </div>
     </header>
 
     <main>
-      <div class="card">
+      <div class="card" id="dateCard">
         <div class="datebar">
           <div class="pick">
             <button id="prevBtn" class="btn light icon" type="button" aria-label="Previous day" title="Previous day">&#8249;</button>
@@ -210,13 +268,14 @@
 
       <div id="note" class="note hidden"></div>
 
-      <!-- All showrooms -->
+      
       <section id="listView">
         <div class="stats" id="stats"></div>
         <div class="card">
           <div class="head">
             <h2 id="listTitle">Showrooms</h2>
             <input id="search" type="search" placeholder="Search showroom" aria-label="Search showroom">
+            <select id="desig" aria-label="Designation"><option value="">All designations</option></select>
           </div>
           <div class="table-wrap">
             <table>
@@ -241,7 +300,7 @@
         </div>
       </section>
 
-      <!-- One showroom -->
+      
       <section id="detailView" class="hidden">
         <button id="backBtn" class="back" type="button">&#8592; All showrooms</button>
         <div class="card">
@@ -263,448 +322,58 @@
           <p class="legend" id="detailLegend"></p>
         </div>
       </section>
+
+      
+      <section id="msgView" class="hidden">
+        <button id="msgBackBtn" class="back" type="button">&#8592; Live attendance</button>
+        <div class="note hidden" id="msgSetup"></div>
+        <div class="card form" id="msgCompose">
+          <h2 style="margin:0 0 6px; font-size:16px">Send a message to staff</h2>
+          <p id="msgScopeText" class="muted" style="margin:0"></p>
+          <div id="msgPickBox" class="hidden">
+            <label>Send to</label>
+            <div class="filters" id="msgPick" style="margin:0"></div>
+          </div>
+          <label for="msgTitle">Title</label>
+          <input id="msgTitle" type="text" maxlength="80" placeholder="e.g. Google reviews today" autocomplete="off">
+          <label for="msgBody">Message</label>
+          <textarea id="msgBody" maxlength="1000" placeholder="e.g. Please ask every customer who takes delivery today for a Google review."></textarea>
+          <div class="count"><span id="msgCount">0</span> / 1000</div>
+          <div id="msgSoundNote"></div>
+          <button id="msgSendBtn" class="btn" type="button" style="width:100%">Send message</button>
+          <div id="msgMsg" class="error"></div>
+        </div>
+        <div class="card">
+          <div class="head">
+            <h2 id="msgListTitle">Messages sent</h2>
+            <button id="msgRefreshBtn" class="btn light" type="button">Refresh</button>
+          </div>
+          <div id="msgList"><p class="muted">Loading…</p></div>
+          <p class="legend">Seen = the person tapped "OK, got it" in the app. Phones = phones with the new app (1.7.0 or newer) that
+            got the notification. Staff with an older app see the message after they update.</p>
+        </div>
+      </section>
     </main>
   </div>
 
+  <dialog id="msgDialog">
+    <h2 id="msgDlgTitle" style="margin:0 0 6px;font-size:17px">Who has seen it</h2>
+    <p id="msgDlgText" class="muted" style="white-space:pre-line;margin:0 0 8px"></p>
+    <div id="msgDlgBody"></div>
+    <div style="margin-top:12px"><button id="msgDlgClose" class="btn light" type="button">Close</button></div>
+  </dialog>
+
+  
+  <dialog id="tsDialog"></dialog>
+
+  <dialog id="faceDialog">
+    <h2 id="faceTitle" style="margin:0 0 12px;font-size:17px">Face photo</h2>
+    <div id="faceBody"></div>
+    <div style="margin-top:14px"><button id="faceClose" class="btn light" type="button">Close</button></div>
+  </dialog>
+
   <script>
-    // ---- Your two Supabase values (the same as in index.html; keep the quote marks) ----
-    const SUPABASE_URL = 'https://gtfpfdpzochswytajkhk.supabase.co';
-    const SUPABASE_KEY = 'sb_publishable_OS6wYGwUiV-sI4Zv7eRN-w_QbFu1eyU';
-
-    const configured = SUPABASE_URL.startsWith('https://');
-    const db = configured ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
-
-    const $ = (id) => document.getElementById(id);
-    const REFRESH_SECONDS = 30;
-    const LEAVE_NAMES = { CL: 'Casual leave', SL: 'Sick leave', EL: 'Earned leave', CO: 'Comp off', LOP: 'Loss of pay' };
-    const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-    let access = { role: 'none', showroom_ids: [] };
-    let showrooms = [];
-    let work = { work_start: '09:30:00', work_end: '19:30:00', grace_minutes: 10 };
-    let rows = [];                // day_attendance rows of the chosen day
-    let loadedDate = null;
-    let loadedAt = null;
-    let loading = false;
-    let filter = 'all';           // the chip chosen on a showroom's page
-    let timer = null;
-
-    // ---------- Time helpers (Indian time) ----------
-    const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-    const todayIST = () => ymd(new Date());
-    const addDays = (date, n) => ymd(new Date(new Date(date + 'T12:00:00+05:30').getTime() + n * 86400000));
-    const istMin = (iso) => { const d = new Date(new Date(iso).getTime() + 330 * 60000); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
-    const nowMin = () => istMin(new Date().toISOString());
-    const dur = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`); // 95 -> "1 h 35 min"
-    const toMin = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0); };
-    const minText = (min) => { const h = Math.floor(min / 60) % 24; return `${h % 12 || 12}:${String(min % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-    const timeText = (iso) => minText(istMin(iso));
-    const longDate = (date) => new Date(date + 'T12:00:00+05:30').toLocaleDateString('en-IN', {
-      timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    // Managers log in with their mobile number, like in the app (the login behind it is <mobile>@pillaimotors.in)
-    const loginEmail = (typed) => {
-      const t = String(typed || '').trim();
-      const digits = t.replace(/[\s-]/g, '').replace(/^\+?91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
-      return /^\d{10}$/.test(digits) ? digits + '@pillaimotors.in' : t.toLowerCase();
-    };
-    const missingFunction = (err) => ['PGRST202', '42883', 'PGRST205', '42P01'].includes(err?.code);
-
-    // Working hours of a showroom: its own, or the default
-    function shiftOf(showroomId) {
-      const s = showrooms.find((x) => x.id === showroomId);
-      const own = !!(s && s.work_start && s.work_end);
-      return { start: toMin(own ? s.work_start : work.work_start), end: toMin(own ? s.work_end : work.work_end) };
-    }
-
-    // ---------- Loading ----------
-    async function loadShowrooms() {
-      let res = await db.from('showrooms').select('id, name, showroom_no, brand, city, work_start, work_end');
-      if (res.error && res.error.code === '42703') res = await db.from('showrooms').select('id, name');
-      if (res.error) throw res.error;
-      let list = res.data;
-      if (access.role === 'hr' || access.role === 'manager') list = list.filter((s) => access.showroom_ids.includes(s.id));
-      return list.sort((a, b) => (a.showroom_no ?? 1e9) - (b.showroom_no ?? 1e9) || a.name.localeCompare(b.name));
-    }
-
-    async function loadWork() {
-      const { data, error } = await db.from('work_settings').select('work_start, work_end, grace_minutes').eq('id', 1).maybeSingle();
-      if (!error && data) work = data;
-    }
-
-    async function loadDay(date) {
-      const pageSize = 1000;
-      let all = [];
-      for (let from = 0; ; from += pageSize) {
-        const { data, error } = await db.rpc('day_attendance', { p_day: date }).range(from, from + pageSize - 1);
-        if (error) throw error;
-        all = all.concat(data);
-        if (data.length < pageSize) return all;
-      }
-    }
-
-    async function load(quiet) {
-      if (loading) return;
-      const date = currentDate();
-      loading = true;
-      $('refreshBtn').disabled = true;
-      if (!quiet) $('liveText').textContent = 'Loading…';
-      try {
-        const [srs, dayRows] = await Promise.all([loadShowrooms(), loadDay(date), loadWork()]);
-        showrooms = srs;
-        rows = dayRows;
-        loadedDate = date;
-        loadedAt = new Date();
-        $('pageError').textContent = '';
-        render();
-      } catch (err) {
-        loadedAt = null;
-        if (missingFunction(err)) {
-          $('pageError').textContent = access.role === 'master'
-            ? 'One step is missing in Supabase: run 13_leave_and_live.sql (SQL Editor), then press Ctrl+F5 on this page.'
-            : 'This page is not switched on yet. Please ask the master admin to finish the setup (13_leave_and_live.sql).';
-        } else {
-          $('pageError').textContent = 'Could not load: ' + (err.message || err) + (quiet ? ' (will try again)' : '');
-        }
-      } finally {
-        loading = false;
-        $('refreshBtn').disabled = false;
-        showLive();
-      }
-      // The date was changed again while loading: load that day too
-      if (loadedDate && currentDate() !== loadedDate) load(false);
-    }
-
-    // ---------- What one person's day looks like ----------
-    function personDay(r) {
-      const sh = shiftOf(r.showroom_id);
-      const grace = Number(work.grace_minutes ?? 10);
-      const isToday = loadedDate === todayIST();
-      const out = { key: r.status, badges: [], inText: '–', outText: '–', inCls: '', outCls: '' };
-      if (r.status === 'present') {
-        const inMin = r.first_in ? istMin(r.first_in) : null;
-        const lateBy = inMin != null ? inMin - sh.start : 0;
-        const late = inMin != null && lateBy > grace;
-        const stillIn = r.check_ins > r.check_outs;   // the last thing they did was check in
-        out.inText = r.first_in ? timeText(r.first_in) : 'No check-in';
-        out.inCls = !r.first_in ? 't-missing' : late ? 't-late' : '';
-        if (late) out.inNote = `Late ${dur(lateBy)}`;
-        if (stillIn) {
-          out.outText = isToday ? 'In showroom' : 'No check-out';
-          out.outCls = isToday ? 't-in' : 't-missing';
-          if (r.last_out) out.outNote = (isToday ? 'Went out at ' : 'Last out at ') + timeText(r.last_out);
-        } else if (r.last_out) {
-          const earlyBy = sh.end - istMin(r.last_out);
-          out.outText = timeText(r.last_out);
-          if (earlyBy > grace) { out.outCls = 't-early'; out.outNote = `Left ${dur(earlyBy)} early`; }
-        }
-        out.badges.push(late ? '<span class="badge b-orange">Present · Late</span>' : '<span class="badge b-green">Present</span>');
-      } else if (r.status === 'absent') {
-        const notYet = isToday && nowMin() <= sh.start + grace;
-        out.badges.push(notYet ? '<span class="badge b-grey">Not in yet</span>' : '<span class="badge b-red">Absent</span>');
-        if (r.waiting) out.badges.push(`<span class="badge b-grey">${r.waiting.includes('leave') ? 'Leave asked' : 'Permission asked'}</span>`);
-      } else if (r.status === 'leave') {
-        out.badges.push(`<span class="badge b-blue" title="${escapeHtml(LEAVE_NAMES[r.leave_type] || 'Leave')}">Leave · ${escapeHtml(r.leave_type || '')}</span>`);
-      } else if (r.status === 'week_off') {
-        out.badges.push('<span class="badge b-grey">Week Off</span>');
-      } else if (r.status === 'holiday') {
-        out.badges.push(`<span class="badge b-grey">Holiday${r.holiday_name ? ' · ' + escapeHtml(r.holiday_name) : ''}</span>`);
-      }
-      if (r.permission_from) {
-        out.badges.push(`<span class="badge b-purple">Permission ${minText(toMin(r.permission_from))} – ${minText(toMin(r.permission_to))}</span>`);
-      }
-      return out;
-    }
-
-    // Counts for a group of people
-    function countOf(list) {
-      const c = { total: list.length, present: 0, absent: 0, leave: 0, perm: 0, off: 0 };
-      for (const r of list) {
-        if (r.status === 'present') c.present++;
-        else if (r.status === 'absent') c.absent++;
-        else if (r.status === 'leave') c.leave++;
-        else c.off++;                       // week off or holiday
-        if (r.permission_from) c.perm++;
-      }
-      return c;
-    }
-
-    const num = (n, cls) => (n ? `<span class="${cls}">${n}</span>` : '<span class="zero">0</span>');
-
-    // ---------- Showing ----------
-    function render() {
-      const date = loadedDate;
-      $('dayName').textContent = longDate(date) + (date === todayIST() ? ' (today)' : '');
-      $('date').max = todayIST();
-      $('date').value = date;
-      $('nextBtn').disabled = date >= todayIST();
-      $('todayBtn').disabled = date === todayIST();
-
-      const holidays = [...new Set(rows.filter((r) => r.status === 'holiday' && r.holiday_name).map((r) => r.holiday_name))];
-      const isToday = date === todayIST();
-      const earliest = showrooms.length ? Math.min(...showrooms.map((s) => shiftOf(s.id).start)) : toMin(work.work_start);
-      const notes = [];
-      if (holidays.length) notes.push('Holiday: ' + holidays.map(escapeHtml).join(', ') + ' (counted under Week Off).');
-      if (isToday && nowMin() <= earliest + Number(work.grace_minutes ?? 10)) {
-        notes.push(`Work starts at ${minText(earliest)}. Staff who have not checked in yet are counted as Absent until then.`);
-      }
-      $('note').innerHTML = notes.join('<br>');
-      $('note').classList.toggle('hidden', !notes.length);
-
-      const route = readHash();
-      const sr = route.s != null ? showrooms.find((s) => s.id === route.s) : null;
-      if (route.s != null && (sr || route.s === 0)) renderShowroom(route.s, sr); else renderList();
-    }
-
-    function renderList() {
-      $('listView').classList.remove('hidden');
-      $('detailView').classList.add('hidden');
-      const all = countOf(rows);
-      $('stats').innerHTML = [
-        ['total', all.total, 'Total Employees'], ['present', all.present, 'Present'], ['absent', all.absent, 'Absent'],
-        ['leave', all.leave, 'Leave'], ['perm', all.perm, 'Permissions'], ['off', all.off, 'Week Off'],
-      ].map(([cls, n, label]) => `<div class="stat ${cls}"><b>${n}</b><span>${label}</span></div>`).join('');
-
-      const byShowroom = new Map();
-      for (const r of rows) {
-        const key = r.showroom_id ?? 0;
-        if (!byShowroom.has(key)) byShowroom.set(key, []);
-        byShowroom.get(key).push(r);
-      }
-      const list = showrooms.map((s) => ({ s, people: byShowroom.get(s.id) || [] }));
-      if (byShowroom.has(0)) list.push({ s: { id: 0, name: 'No showroom set' }, people: byShowroom.get(0) });
-
-      const words = $('search').value.trim().toLowerCase();
-      const shown = list.filter(({ s }) => !words ||
-        [s.name, s.brand, s.city, s.showroom_no].filter((v) => v != null).join(' ').toLowerCase().includes(words));
-
-      $('listTitle').textContent = `Showrooms (${shown.length})`;
-      $('srRows').innerHTML = shown.map(({ s, people }, i) => {
-        const c = countOf(people);
-        const holiday = people.find((r) => r.status === 'holiday')?.holiday_name;
-        const info = [s.brand, s.city].filter(Boolean).join(' · ');
-        return `<tr class="click" tabindex="0" data-id="${s.id}" title="See the staff of ${escapeHtml(s.name)}">
-          <td class="sno">${i + 1}</td>
-          <td><span class="name">${escapeHtml(s.name)}</span>${info || holiday
-            ? `<span class="small">${escapeHtml(info)}${holiday ? `${info ? ' · ' : ''}Holiday: ${escapeHtml(holiday)}` : ''}</span>` : ''}</td>
-          <td class="num">${c.total}</td>
-          <td class="num">${num(c.present, 'n-present')}</td>
-          <td class="num">${num(c.absent, 'n-absent')}</td>
-          <td class="num">${num(c.leave, 'n-leave')}</td>
-          <td class="num">${num(c.perm, 'n-perm')}</td>
-          <td class="num">${num(c.off, 'n-off')}</td>
-          <td class="arrow" aria-hidden="true">&#8250;</td>
-        </tr>`;
-      }).join('') || `<tr><td colspan="9" class="muted">${words ? 'No showroom matches your search.' : 'No showrooms to show.'}</td></tr>`;
-
-      const t = countOf(shown.flatMap(({ people }) => people));
-      $('srTotal').innerHTML = shown.length ? `<tr>
-          <td></td><td>Total${words ? ' (search)' : ''}</td>
-          <td class="num">${t.total}</td><td class="num n-present">${t.present}</td><td class="num n-absent">${t.absent}</td>
-          <td class="num n-leave">${t.leave}</td><td class="num n-perm">${t.perm}</td><td class="num n-off">${t.off}</td><td></td>
-        </tr>` : '';
-
-      $('legend').textContent = 'Present = checked in at least once this day. Absent = no check-in and no approved leave. ' +
-        'Leave = approved leave. Permissions = approved permission for a few hours (these people are also counted in Present ' +
-        'or Absent). Week Off includes holidays. Total Employees = active staff who had joined by this day. Times are Indian time. ' +
-        'Click a showroom to see each person.';
-    }
-
-    function renderShowroom(id, sr) {
-      $('listView').classList.add('hidden');
-      $('detailView').classList.remove('hidden');
-      const people = rows.filter((r) => (r.showroom_id ?? 0) === id)
-        .sort((a, b) => a.full_name.localeCompare(b.full_name));
-      const name = sr ? sr.name : 'No showroom set';
-      const sh = shiftOf(id);
-      $('srTitle').textContent = name;
-      $('srSub').textContent = [sr?.brand, sr?.city, `Working hours ${minText(sh.start)} to ${minText(sh.end)}`].filter(Boolean).join(' · ');
-      document.title = `${name} - Live Attendance`;
-
-      const c = countOf(people);
-      const chips = [['all', 'All', c.total], ['present', 'Present', c.present], ['absent', 'Absent', c.absent],
-        ['leave', 'Leave', c.leave], ['perm', 'Permissions', c.perm], ['off', 'Week Off', c.off]];
-      if (!chips.some(([k]) => k === filter)) filter = 'all';
-      $('filters').innerHTML = chips.map(([k, label, n]) =>
-        `<button type="button" data-f="${k}" class="${k === filter ? 'on' : ''}" aria-pressed="${k === filter}">${label}<b>${n}</b></button>`).join('');
-
-      const match = (r) => filter === 'all' || (filter === 'perm' ? !!r.permission_from
-        : filter === 'off' ? (r.status === 'week_off' || r.status === 'holiday') : r.status === filter);
-      const shown = people.filter(match);
-      $('empRows').innerHTML = shown.map((r, i) => {
-        const d = personDay(r);
-        const sub = [r.designation, r.employee_code].filter(Boolean).join(' · ');
-        return `<tr>
-          <td class="sno">${i + 1}</td>
-          <td><b>${escapeHtml(r.full_name)}</b>${sub ? `<span class="small">${escapeHtml(sub)}</span>` : ''}<span class="st-inline">${d.badges.join('')}</span></td>
-          <td><span class="${d.inCls}">${escapeHtml(d.inText)}</span>${d.inNote ? `<span class="small t-late">${escapeHtml(d.inNote)}</span>` : ''}</td>
-          <td><span class="${d.outCls}">${escapeHtml(d.outText)}</span>${d.outNote ? `<span class="small">${escapeHtml(d.outNote)}</span>` : ''}</td>
-          <td class="st">${d.badges.join('')}</td>
-        </tr>`;
-      }).join('') || `<tr><td colspan="5" class="muted">${people.length ? 'Nobody in this group.' : 'No active staff in this showroom.'}</td></tr>`;
-
-      $('detailLegend').textContent = `Check-in = first check-in of the day; check-out = last check-out. Late = more than ` +
-        `${Number(work.grace_minutes ?? 10)} minutes after opening time. Times are Indian time.`;
-    }
-
-    function showLive() {
-      const el = $('live');
-      const isToday = loadedDate === todayIST();
-      el.classList.toggle('on', isToday && !!loadedAt);
-      if (!loadedAt) { $('liveText').textContent = 'Not up to date'; return; }
-      const at = loadedAt.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', second: '2-digit' });
-      $('liveText').textContent = isToday ? `Live · updated ${at}` : `Updated ${at}`;
-    }
-
-    // ---------- Address bar: #d=2026-11-24&s=5 (so the phone's Back button works) ----------
-    function readHash() {
-      const p = new URLSearchParams(location.hash.slice(1));
-      const d = p.get('d');
-      const s = p.get('s');
-      return { d: /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : null, s: s != null && s !== '' && !isNaN(Number(s)) ? Number(s) : null };
-    }
-    function currentDate() {
-      const d = readHash().d || todayIST();
-      return d > todayIST() ? todayIST() : d;
-    }
-    let openedFromList = false;   // a showroom was opened from the list, so "Back" can simply go back
-    function go(date, showroomId, replace) {
-      const parts = [];
-      if (date && date !== todayIST()) parts.push('d=' + date);
-      if (showroomId != null) parts.push('s=' + showroomId);
-      const url = location.pathname + location.search + (parts.length ? '#' + parts.join('&') : '');
-      if (replace) history.replaceState(null, '', url); else history.pushState(null, '', url);
-      onRoute();
-    }
-    function onRoute() {
-      if (readHash().s == null) {
-        openedFromList = false;
-        document.title = 'Live Attendance - All Showrooms';
-      }
-      if (currentDate() !== loadedDate) load(false); else render();
-    }
-    window.addEventListener('popstate', onRoute);
-    window.addEventListener('hashchange', onRoute);
-
-    // ---------- Buttons ----------
-    function openShowroom(id) {
-      filter = 'all';
-      openedFromList = true;
-      go(loadedDate, id, false);
-      window.scrollTo({ top: 0 });
-    }
-    $('srRows').addEventListener('click', (e) => {
-      const tr = e.target.closest('tr[data-id]');
-      if (tr) openShowroom(Number(tr.dataset.id));
-    });
-    $('srRows').addEventListener('keydown', (e) => {
-      const tr = e.target.closest('tr[data-id]');
-      if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openShowroom(Number(tr.dataset.id)); }
-    });
-    $('filters').addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-f]');
-      if (!b) return;
-      filter = b.dataset.f;
-      render();
-    });
-    $('backBtn').addEventListener('click', () => {
-      if (openedFromList) history.back(); else go(loadedDate, null, true);
-    });
-    $('search').addEventListener('input', () => renderList());
-    $('date').addEventListener('change', () => {
-      let d = $('date').value;
-      if (!d) return;
-      if (d > todayIST()) d = todayIST();
-      go(d, readHash().s, false);
-    });
-    $('prevBtn').addEventListener('click', () => go(addDays(currentDate(), -1), readHash().s, true));
-    $('nextBtn').addEventListener('click', () => { const d = addDays(currentDate(), 1); if (d <= todayIST()) go(d, readHash().s, true); });
-    $('todayBtn').addEventListener('click', () => go(todayIST(), readHash().s, true));
-    $('refreshBtn').addEventListener('click', () => load(false));
-
-    // Today's numbers refresh by themselves while the page is open
-    function startTimer() {
-      clearInterval(timer);
-      timer = setInterval(() => {
-        if (document.visibilityState !== 'visible') return;
-        // Showing today (also after midnight, when "today" moves on by itself): load the latest numbers
-        if (currentDate() === todayIST()) load(true); else showLive();
-      }, REFRESH_SECONDS * 1000);
-    }
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && currentDate() === todayIST() &&
-          (!loadedAt || Date.now() - loadedAt.getTime() > REFRESH_SECONDS * 1000)) load(true);
-    });
-
-    // ---------- Login ----------
-    function showLogin(message) {
-      clearInterval(timer);
-      $('appView').classList.add('hidden');
-      $('loginView').classList.remove('hidden');
-      $('loginError').textContent = message || '';
-    }
-
-    async function showApp() {
-      let found;
-      try {
-        const { data, error } = await db.rpc('get_my_access');
-        if (error) throw error;
-        found = { role: data.role, name: data.name, showroom_ids: (data.showroom_ids || []).map(Number),
-          team_role: data.team_role ?? null };
-      } catch (err) {
-        await db.auth.signOut();
-        showLogin('Could not check access: ' + (err.message || err));
-        return;
-      }
-      if (!['viewer', 'master', 'hr', 'manager'].includes(found.role)) {
-        await db.auth.signOut();
-        showLogin('This login cannot open the live attendance page. Staff use the phone app instead.');
-        return;
-      }
-      access = found;
-      const { data: { user } } = await db.auth.getUser();
-      $('who').textContent = found.role === 'manager'
-        ? `${found.name || ''} · ${found.team_role === 'showroom_manager' ? 'Showroom manager' : 'Team manager'}`
-        : (found.name ? found.name + ' · ' : '') + (user?.email || '');
-      $('scopeText').textContent = found.role === 'manager' ? 'My team' : found.role === 'hr' ? 'My showrooms' : 'All showrooms';
-      $('adminLink').classList.toggle('hidden', found.role === 'viewer');
-      $('date').max = todayIST();
-      $('loginView').classList.add('hidden');
-      $('appView').classList.remove('hidden');
-      loadedDate = null;
-      onRoute();
-      startTimer();
-    }
-
-    $('loginForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!db) return;
-      $('loginBtn').disabled = true;
-      $('loginError').textContent = '';
-      const { error } = await db.auth.signInWithPassword({ email: loginEmail($('email').value), password: $('password').value });
-      $('loginBtn').disabled = false;
-      if (error) {
-        $('loginError').textContent = 'Wrong login or password.';
-        return;
-      }
-      $('password').value = '';
-      await showApp();
-    });
-
-    $('logoutBtn').addEventListener('click', async () => {
-      await db.auth.signOut();
-      showLogin('');
-    });
-
-    // Start: go straight to the page if already logged in
-    (async () => {
-      if (!configured) {
-        showLogin('Open this file and paste your Supabase URL and publishable key at the top of the script.');
-        return;
-      }
-      const { data: { session } } = await db.auth.getSession();
-      if (session) await showApp(); else showLogin('');
-    })();
+const _0x418350=_0x2a47;(function(_0x2b2dae,_0x45367a){const _0x3f5449=_0x2a47,_0x533e1c=_0x2b2dae();while(!![]){try{const _0x3e60d1=parseInt(_0x3f5449(0x2b1))/0x1+parseInt(_0x3f5449(0x1b6))/0x2+-parseInt(_0x3f5449(0x264))/0x3+-parseInt(_0x3f5449(0x1d4))/0x4*(parseInt(_0x3f5449(0x184))/0x5)+-parseInt(_0x3f5449(0x12f))/0x6+parseInt(_0x3f5449(0x2db))/0x7*(parseInt(_0x3f5449(0x25e))/0x8)+-parseInt(_0x3f5449(0x272))/0x9;if(_0x3e60d1===_0x45367a)break;else _0x533e1c['push'](_0x533e1c['shift']());}catch(_0x46091a){_0x533e1c['push'](_0x533e1c['shift']());}}}(_0x36eb,0xc348c));const _0x5be6c1='https://gtfpfdpzochswytajkhk.supabase.co',_0x231bed='sb_publishable_OS6wYGwUiV-sI4Zv7eRN-w_QbFu1eyU';if(window['top']!==window['self']){document[_0x418350(0x16b)][_0x418350(0x2f9)][_0x418350(0x232)]='none';throw new Error('This\x20page\x20cannot\x20be\x20shown\x20inside\x20another\x20page.');}const _0x12fdb1=_0x5be6c1[_0x418350(0x17e)]('https://'),_0x1fa966=((()=>{const _0xefcd0d=_0x418350;try{return window[_0xefcd0d(0x23c)]['setItem'](_0xefcd0d(0x1a6),'1'),window[_0xefcd0d(0x23c)][_0xefcd0d(0x209)](_0xefcd0d(0x1a6)),window['sessionStorage'];}catch(_0x36a470){return undefined;}})());try{window[_0x418350(0x236)]['removeItem'](_0x418350(0x2f8));}catch(_0x3fa594){}const _0x4fb4a5=_0x12fdb1?supabase[_0x418350(0x282)](_0x5be6c1,_0x231bed,{'auth':{'storage':_0x1fa966,'persistSession':!![],'autoRefreshToken':!![],'detectSessionInUrl':![]}}):null,_0x368d69=_0x1c16fd=>document[_0x418350(0x2a6)](_0x1c16fd),_0x2860b6=0x1e,_0x488944={'CL':'Casual\x20leave','SL':_0x418350(0x20e),'EL':_0x418350(0x13f),'CO':_0x418350(0x158),'LOP':_0x418350(0x2aa)},_0x2b6722=[_0x418350(0x1ac),'Monday','Tuesday',_0x418350(0x253),_0x418350(0x203),_0x418350(0x18c),_0x418350(0x27e)];let _0x55cca0={'role':'none','showroom_ids':[]},_0x392f45=[],_0x130148={'work_start':_0x418350(0x19f),'work_end':_0x418350(0x2bd),'grace_minutes':0xa},_0x3e0c9d=[],_0x27b868=null,_0x568e06=null,_0x5c12f9=null,_0x30e341=![],_0x555f80=_0x418350(0x251),_0x149573=null;const _0x4e8b30=_0x49143e=>new Intl[(_0x418350(0x188))](_0x418350(0x2cb),{'timeZone':_0x418350(0x24d),'year':_0x418350(0x15c),'month':_0x418350(0x2c0),'day':_0x418350(0x2c0)})[_0x418350(0x1f1)](_0x49143e),_0x4839ee=()=>_0x4e8b30(new Date()),_0x5282fa=(_0x2a4fc3,_0x525b1e)=>_0x4e8b30(new Date(new Date(_0x2a4fc3+'T12:00:00+05:30')[_0x418350(0x229)]()+_0x525b1e*0x5265c00)),_0x4e3db7=_0x54a211=>{const _0xc17b92=_0x418350,_0x268de3=new Date(new Date(_0x54a211)[_0xc17b92(0x229)]()+0x14a*0xea60);return _0x268de3[_0xc17b92(0x1b2)]()*0x3c+_0x268de3[_0xc17b92(0x20f)]();},_0x454ae6=()=>_0x4e3db7(new Date()[_0x418350(0x2e7)]()),_0x5ae1e8=_0xf1c038=>_0xf1c038<0x3c?_0xf1c038+_0x418350(0x1e5):Math['floor'](_0xf1c038/0x3c)+'\x20h'+(_0xf1c038%0x3c?'\x20'+_0xf1c038%0x3c+_0x418350(0x1e5):''),_0x542759=_0x3795cf=>{const _0x111931=_0x418350,[_0x1168ef,_0x2fb7bd]=String(_0x3795cf||_0x111931(0x1b5))[_0x111931(0x1ff)](':')[_0x111931(0x1ed)](Number);return _0x1168ef*0x3c+(_0x2fb7bd||0x0);},_0x44f9fe=_0x3ca40a=>{const _0x588092=_0x418350,_0x4193fc=Math[_0x588092(0x254)](_0x3ca40a/0x3c)%0x18;return(_0x4193fc%0xc||0xc)+':'+String(_0x3ca40a%0x3c)['padStart'](0x2,'0')+'\x20'+(_0x4193fc<0xc?'AM':'PM');},_0xf5e683=_0x53d01f=>_0x44f9fe(_0x4e3db7(_0x53d01f)),_0x1900af=_0x33562c=>new Date(_0x33562c+_0x418350(0x19a))[_0x418350(0x143)](_0x418350(0x234),{'timeZone':_0x418350(0x24d),'weekday':_0x418350(0x206),'day':'numeric','month':'long','year':'numeric'}),_0x200bca=_0x4c8165=>String(_0x4c8165??'')['replace'](/[&<>"']/g,_0x3a0fdc=>({'&':_0x418350(0x287),'<':_0x418350(0x139),'>':_0x418350(0x22a),'\x22':_0x418350(0x299),'\x27':'&#39;'}[_0x3a0fdc])),_0x1d922e=_0x4459ce=>{const _0x7cf61e=_0x418350,_0x5ba5a0=String(_0x4459ce||'')[_0x7cf61e(0x15b)](),_0x18a430=_0x5ba5a0[_0x7cf61e(0x1b9)](/[\s-]/g,'')[_0x7cf61e(0x1b9)](/^\+?91(?=\d{10}$)/,'')[_0x7cf61e(0x1b9)](/^0(?=\d{10}$)/,'');return/^\d{10}$/['test'](_0x18a430)?_0x18a430+_0x7cf61e(0x1c3):_0x5ba5a0['toLowerCase']();},_0x37337b=_0x35e462=>[_0x418350(0x256),_0x418350(0x283),_0x418350(0x13b),_0x418350(0x215)][_0x418350(0x255)](_0x35e462?.[_0x418350(0x25f)]);function _0x567830(_0xa3c82f){const _0x44258e=_0x418350,_0x5b51ba=_0x392f45['find'](_0x6a1d52=>_0x6a1d52['id']===_0xa3c82f),_0x59f702=!!(_0x5b51ba&&_0x5b51ba['work_start']&&_0x5b51ba['work_end']);return{'start':_0x542759(_0x59f702?_0x5b51ba[_0x44258e(0x2ce)]:_0x130148[_0x44258e(0x2ce)]),'end':_0x542759(_0x59f702?_0x5b51ba[_0x44258e(0x136)]:_0x130148[_0x44258e(0x136)])};}async function _0xfc81f8(){const _0x1e748d=_0x418350;let _0x5c85d6=await _0x4fb4a5[_0x1e748d(0x2e4)]('showrooms')[_0x1e748d(0x27d)](_0x1e748d(0x165));if(_0x5c85d6[_0x1e748d(0x208)]&&_0x5c85d6[_0x1e748d(0x208)][_0x1e748d(0x25f)]===_0x1e748d(0x14e))_0x5c85d6=await _0x4fb4a5['from'](_0x1e748d(0x29a))['select']('id,\x20name');if(_0x5c85d6[_0x1e748d(0x208)])throw _0x5c85d6['error'];let _0x4f8fa6=_0x5c85d6[_0x1e748d(0x18f)];if(_0x55cca0[_0x1e748d(0x2c8)]==='hr'||_0x55cca0[_0x1e748d(0x2c8)]===_0x1e748d(0x19c))_0x4f8fa6=_0x4f8fa6[_0x1e748d(0x24a)](_0x4186a7=>_0x55cca0[_0x1e748d(0x2f6)][_0x1e748d(0x255)](_0x4186a7['id']));return _0x4f8fa6[_0x1e748d(0x2d9)]((_0x3dc80d,_0x5d7e28)=>(_0x3dc80d[_0x1e748d(0x14a)]??0x3b9aca00)-(_0x5d7e28['showroom_no']??0x3b9aca00)||_0x3dc80d[_0x1e748d(0x2e9)][_0x1e748d(0x2ec)](_0x5d7e28[_0x1e748d(0x2e9)]));}async function _0xcf2029(){const _0x34f253=_0x418350,{data:_0x4224c6,error:_0x1ae0a3}=await _0x4fb4a5[_0x34f253(0x2e4)](_0x34f253(0x133))[_0x34f253(0x27d)](_0x34f253(0x15a))['eq']('id',0x1)[_0x34f253(0x16f)]();if(!_0x1ae0a3&&_0x4224c6)_0x130148=_0x4224c6;}async function _0x2207a1(_0x48bf0e){const _0x3bb582=_0x418350,_0xa1af2d=0x3e8;let _0x43725c=[];for(let _0x290f1e=0x0;;_0x290f1e+=_0xa1af2d){const {data:_0x16dad1,error:_0x19d3e9}=await _0x4fb4a5[_0x3bb582(0x19e)]('day_attendance',{'p_day':_0x48bf0e})[_0x3bb582(0x25b)](_0x290f1e,_0x290f1e+_0xa1af2d-0x1);if(_0x19d3e9)throw _0x19d3e9;_0x43725c=_0x43725c[_0x3bb582(0x17f)](_0x16dad1);if(_0x16dad1[_0x3bb582(0x1bc)]<_0xa1af2d)return _0x43725c;}}async function _0x1eced4(_0x30c51d){const _0x5e387e=_0x418350;if(_0x30e341)return;const _0x58983b=_0x3459d4();_0x30e341=!![],_0x368d69('refreshBtn')[_0x5e387e(0x294)]=!![];if(!_0x30c51d)_0x368d69(_0x5e387e(0x1e4))['textContent']=_0x5e387e(0x135);try{const [_0x16829d,_0x4ebd40]=await Promise['all']([_0xfc81f8(),_0x2207a1(_0x58983b),_0xcf2029(),_0x2b307f()]);_0x392f45=_0x16829d,_0x3e0c9d=_0x4ebd40,_0x63e343(),_0x568e06=_0x58983b,_0x5c12f9=new Date(),_0x368d69('pageError')['textContent']='',_0x1b52d8();}catch(_0x2f82eb){_0x5c12f9=null,_0x37337b(_0x2f82eb)?_0x368d69(_0x5e387e(0x1e2))[_0x5e387e(0x303)]=_0x55cca0['role']==='master'?_0x5e387e(0x144):_0x5e387e(0x2ed):_0x368d69(_0x5e387e(0x1e2))[_0x5e387e(0x303)]=_0x5e387e(0x297)+(_0x2f82eb[_0x5e387e(0x2ac)]||_0x2f82eb)+(_0x30c51d?_0x5e387e(0x2ee):'');}finally{_0x30e341=![],_0x368d69('refreshBtn')[_0x5e387e(0x294)]=![],_0x1430e1();}if(_0x568e06&&_0x3459d4()!==_0x568e06)_0x1eced4(![]);}function _0x36eb(){const _0x255235=['u2vUDcb0BYa','C2vZC2LVBLn0B3jHz2u','phnWyw4Gy2XHC3m9iMjHzgDLigiTB3jHBMDLiJ5qCMvZzw50imk3ieXHDgu8l3nWyw4+','BgvHDMu','BxnNu291BMroB3rL','zMfJzunSB3nL','BI1WCMvZzw50','BxnNrgXNvgv4Da','C2vHCMnO','DgHLAxiGBgfZDcb3B3jRAw5NigrHEsKUifrPBwvZigfYzsbjBMrPyw4GDgLTzs4G','phaGy2XHC3m9iM11DgvKiJ5oBYbMywnLihbOB3rVihLLDc4GsxqGAxmGC2f2zwqGD2HLBIb0Agv5ihjLz2LZDgvYihrOzwLYigzHy2uSig9Yigf0ihrOzwLYig5LEhqG','pg9WDgLVBIb2ywX1zt0I','ic0GtgL2zsbbDhrLBMrHBMnL','pc9ZCgfUpGOGicaGicaGicaGica8yNv0Dg9Uihr5Cgu9iMj1DhrVBIiGy2XHC3m9iMXPBMTIDg4IigrHDgeTCMvHzgvYCZ0I','ugXLyxnLihDYAxrLihrOzsbTzxnZywDLlG','zMLSDgvY','C2LNBKLUv2L0AfbHC3n3B3jK','y2XLyxi','qxnPys9lB2XRyxrH','yNjHBMq','BgLZDfzPzxC','ihrVia','ywXS','AgfZ','v2vKBMvZzgf5','zMXVB3i','Aw5JBhvKzxm','ueDsu1qYmdi','rMfJzsbWAg90BYbVzIa','B3jKzxi','ywnJB3vUDa','yxv0Aa','CMfUz2u','ugvYBwLZC2LVBNm','t25Lihn0zxaGAxmGBwLZC2LUzYbPBIbtDxbHyMfZztOGCNvUide5x3vWzgf0zxnFBwvZC2fNzxmUC3fSicHtuuWGrwrPDg9YksWGDgHLBIbWCMvZCYbdDhjSk0y1lG','mta1nZuYDvvLALnL','y29Kzq','y2L0Eq','igj5ia','Dc1TAxnZAw5N','AgfZAgnOyw5Nzq','mJK2mZu2ohLnEgjYAG','zgv0ywLSvMLLDW','tgvHDMuGyxnRzwq','ugXLyxnLihDYAxrLigeGC2HVCNqGDgL0BguSigzVCIbLEgfTCgXLicjhB29NBguGCMv2Awv3CYb0B2rHEsiU','BxnNtgLUAW','CMvMCMvZAej0BG','B3iGqwjZzw50ks4Gv2vLAYbpzMyGAw5JBhvKzxmGAg9SAwrHExmUifrVDgfSievTCgXVEwvLCYa9ihrOzsbZDgfMzIb3Ag8GD29YA2vKigzVCIb1CYb0Agf0igrHEsaOCgvVCgXLihDOBYbSzwz0ignVDw50ihvWihrVia','C2HVCNq','BI1HyNnLBNq','zNvSBf9Uyw1L','BwLU','Dg90ywW','pgjYpG','BxnNqM9KEq','mJq5odCYnhHNBKHfva','phnWyw4Gy2XHC3m9iMjHzgDLigiTz3jLEsi+','zgvZAwDUyxrPB24','phaGy2XHC3m9iM11DgvKiIbZDhLSzt0IzM9UDc1ZAxPLoJeZChGIpLrOzsbLyxjSAwvYihbOB3rVigLZigTLChqGC28GEw91ignHBIbJB21WyxjLoIb0AguGzMfJzsb3yxmGCMvNAxn0zxjLzcbHz2fPBIbHzNrLCIbPDc48l3a+','vg8GEw91CIb0zwfT','C2HVD3jVB21FBwfUywDLCG','BgvNzw5K','uhjLC2vUDca9ignOzwnRzwqGAw4GyxqGBgvHC3qGB25Jzsb0AgLZigrHEs4GqwjZzw50id0GBM8Gy2HLy2STAw4Gyw5Kig5VigfWChjVDMvKigXLyxzLlIa','Cgf0Ag5HBwu','tM9IB2r5igLUihrOAxmGz3jVDxaU','pc9KAxy+','C2vSzwn0','u2f0DxjKyxK','C2vUzgvYx3jVBgu','pc90zd4kicaGicaGicaGidX0zcbJBgfZCZ0IyxjYB3CIigfYAweTAgLKzgvUpsj0CNvLiJ4MiZGYnta7pc90zd4kicaGicaGica8l3rYpG','zMfJzq','y3jLyxrLq2XPzw50','ndi4odm','zw1WuM93CW','CgHVDg8','uhjLC2vUDa','jMfTCdS','Aw5uzxH0','BI1Szwf2zq','zMLUza','DgvHBv9YB2XL','Dg9mB2nHBgvtDhjPBMC','ihn0ywzMlca','q291BgqGBM90ignOzwnRigfJy2vZCZOG','tgL2zsbbDhrLBMrHBMnLic0GqwXSifnOB3DYB29TCW','yM9KEq','DMLZAwjSzq','BxnNtxnN','iIb0AxrSzt0Iu2vLihrOzsbZDgfMzIbVzIa','zgLZywjSzwq','ChvZAf9YzwfKEq','pgrPDIbJBgfZCZ0IC29MDc1UB3rLiJ5zB3vYig1LC3nHz2vZig1HA2uGDgHLihbOB25Lj3mGBM9YBwfSig5VDgLMAwnHDgLVBIbZB3vUzcaODgHLihjPBMD0B25LigLZigzVCIb0AguGq0vplcb0AguGBwfZDgvYigfKBwLUigfUzcbZAg93CM9VBsbTyw5Hz2vYCYKUpc9KAxy+','q291BgqGBM90igXVywq6ia','v29YA2LUzYbOB3vYCYa','jNf1B3q7','C2HVD3jVB21Z','zMLYC3rFAw4','C291CMnL','BxnNqMfJA0j0BG','DhDVx3n0zxa','Ag9SAwrHEv9Uyw1L','zMXHC2HFBwvZC2fNzv9YzwfKzxjZ','zM91BMq','tgfZDcbVDxqGyxqG','Aw5WDxq','BM8GBMv3igfWCcb5zxq','B3v0vgv4Da','z2v0rwXLBwvUDej5swq','z2v0x215x2fJy2vZCW','Cg9WC3rHDgu','phaGy2XHC3m9iMvYCM9YiJ4','tg9ZCYbVzIbWyxK','zMfJzurPywXVzW','BwvZC2fNzq','ChjLDMvUDerLzMf1Bhq','zw1HAwW','C3rHzMy','CMvJAxbPzw50CW','mti5nZa3n0r0rfbXua','u2HVD3jVB21ZicG','tM8Gy2HLy2STB3v0','rwfYBgLLCI4Gu2f2zwqG','C29Tzq','iJ48yJ4','DhneAwfSB2C','CgvYBwLZC2LVBL90BW','pc90zd4kicaGicaGicaGidX0zcbJBgfZCZ0IBNvTig4TBgvHDMuIpG','Bg9NB3v0qNrU','Dg9Nz2XL','DxjNzw50','mtK6mZa6mda','BxnNu2vUzej0BG','BxnNrgXNq2XVC2u','mI1KAwDPDa','tM8GC2HVD3jVB20GBwf0y2HLCYb5B3vYihnLyxjJAc4','pc9ZCgfUpG','DMfSDwvZ','rMfJzsbWAg90B3mGyxjLig5VDcbZD2L0y2HLzcbVBIb5zxqGkde4x2zHy2vFCgHVDg9ZlNnXBcKU','ChjLDKj0BG','zNvUy3rPB25Z','ig1PBNv0zxmUifbSzwfZzsbSB2CGAw4GywDHAw4U','CM9Szq','lIbtDgfMzIb3Ag8GAgf2zsbUB3qGy2HLy2TLzcbPBIb5zxqGyxjLignVDw50zwqGyxmGqwjZzw50ihvUDgLSihrOzw4U','zMfJzv9SB29RC19VzG','zw4Tq0e','pgGZihn0EwXLpsjTyxjNAw46mtrWEcaWidrWEdTMB250lxnPEMu6mtvWEci+u2f2zwqGBg9VA3mGka','CMvTB3zL','D29YA19ZDgfYDa','ihn0ywzMlIa','BM90zq','ksb0BYa','C2HVD3jVB21FAwq','pgrPDIbJBgfZCZ0IzMfJzs1VBMuIpG','pgj1DhrVBIb0ExbLpsjIDxr0B24IigrHDgeTCgLJAZ0IywXSiIbJBgfZCZ0I','Aw5dBhm','C2LNBK91Da','vg90ywWGrw1WBg95zwvZ','B3v0q2XZ','C29YDa','DgHLBG','mZKYCvnSz2Pu','phrYpGOGicaGicaGicaGphrKignSyxnZpsjZBM8IpG','sg9SAwrHEtOG','idXZCgfUignSyxnZpsjTDxrLzci+WRCG','tM8GC3rHzMyGD2L0Acb0AgLZigrLC2LNBMf0Aw9UigLUihrOAxmGC2HVD3jVB20U','AwrSzq','zMfJzujVzhK','BxnNtgLZDfrPDgXL','iokaKYa','zNjVBq','ywrKrxzLBNrmAxn0zw5LCG','AgfZx3bOB25L','Dg9ju09tDhjPBMC','BxnNu2v0Dxa','BMfTzq','Aw5Uzxjive1m','AgfZAa','Bg9JywXLq29TCgfYzq','vgHPCYbWywDLigLZig5VDcbZD2L0y2HLzcbVBIb5zxqUifbSzwfZzsbHC2SGDgHLig1HC3rLCIbHzg1PBIb0BYbMAw5PC2GGDgHLihnLDhvWicGXm19Szwf2zv9HBMrFBgL2zs5ZCwWPlG','icH3AwXSihrYEsbHz2fPBIK','zwfYBgLLCL9WAg90BW','twvZC2fNzxmGyxjLig5VDcbZD2L0y2HLzcbVBIb5zxqGkhrOzsbTzxnZywDLCYbMDw5JDgLVBIKUifbSzwfZzsbHC2SGDgHLig1HC3rLCIbHzg1PBI4','pc9ZCgfUpJXZCgfUignSyxnZpsj3AgvUiJ4','u2vUzgLUz+kaPIaOzM9Yig1HBNKGCgHVBMvZihrOAxmGy2fUihrHA2uGDxaGDg8GysbTAw51DguP','DMLZAwjPBgL0Evn0yxrL','pc90zd4kicaGicaGicaGidX0zcbJBgfZCZ0IBNvTiJ4','iIb0BYa','C2HVD3jVB21FAwrZ','Aw5oB3rL','C2iTz3rMCgzKChPVy2HZD3L0ywPRAgSTyxv0Ac10B2TLBG','C3r5Bgu','Bg9VA3m','icHZzwfYy2GP','pc9IpJWVyNv0Dg9UpG','pc9KAxy+cIaGicaGicaGica8zgL2ignSyxnZpsjMB290iJ4kicaGicaGicaGicaGphnWyw4+phnWyw4Gy2XHC3m9iMjHzgDLia','pc90zd4kicaGicaGica8l3rYpG','y2HHBMDL','pc9ZCgfUpJWVzgL2pG','pc90zd48Dgq+pc90zd4kicaGicaGica8l3rYpG','BxnNq291BNq','Dgv4DenVBNrLBNq','Ag9SAwrHEq','mJKXotK0mLjbDvDtyq','pgj1DhrVBIb0ExbLpsjIDxr0B24IigrHDgeTzJ0I','twfZDgvYigfKBwLU','qwjZzw50','D29YA19Zzxr0Aw5NCW','ANnVBG','tg9HzgLUz+kaPG','D29YA19LBMq','y2XPy2S','pc9IDxr0B24+','jMX0oW','yMfKz2vZ','ueDsu1qYmdu','yMfJA0j0BG','D2fPDgLUzW','CMvHzgvYCW','rwfYBMvKigXLyxzL','yI1NCMv5','phnWyw4Gy2XHC3m9iNPLCM8IpJa8l3nWyw4+','pgrPDIbJBgfZCZ0IC3rHDca','Dg9mB2nHBgveyxrLu3rYAw5N','t25Lihn0zxaGAxmGBwLZC2LUzYbPBIbtDxbHyMfZztOGCNvUideZx2XLyxzLx2fUzf9SAxzLlNnXBcaOu1fmievKAxrVCIKSihrOzw4GChjLC3mGq3rYBcTgnsbVBIb0AgLZihbHz2uU','t3bLBIb0AgLZigzPBguGyw5KihbHC3rLihLVDxiGu3vWywjHC2uGvvjmigfUzcbWDwjSAxnOywjSzsbRzxKGyxqGDgHLihrVCcbVzIb0AguGC2nYAxb0lG','txKGDgvHBq','pgi+tM90ihnLzw4GEwv0icG','y2fUx3nLBMq','ywrTAw5mAw5R','C2HVD3jVB21FBM8','DhDVu3rLCfnJCMvLBG','q2XPy2SGysbZAg93CM9VBsb0BYbZzwuGzwfJAcbWzxjZB24U','pc90zd4kicaGicaGicaGidX0zd48yNv0Dg9Uihr5Cgu9iMj1DhrVBIiGy2XHC3m9iNbLCNnVBIiGzgf0ys1MywnLpsi','ndi3mdm','C2v0','C2nYB2XSvg8','zM9Yz290x3bHC3n3B3jK','ChjLC2vUDa','zw5K','yxvKAwvUy2u','z2v0sxrLBq','igvHCMX5','phnWyw4Gy2XHC3m9iNn0lwLUBgLUzsi+','q29TCcbVzMy','qwXSig15ihnOB3DYB29TCW','D29YA19ZDgfYDcWGD29YA19LBMqSigDYywnLx21PBNv0zxm','DhjPBq','BNvTzxjPyW','CgLJAW','y2HLy2TFAw5Z','tM90ihvWihrVigrHDgu','pgrPDIbJBgfZCZ0IC2vUDci+cIaGicaGicaGica8zgL2ignSyxnZpsj0B3aIpJXZCgfUignSyxnZpsj0AxrSzsi+','pc9ZCgfUpJWVzgL2pGOGicaGicaGicaGpgrPDIbJBgfZCZ0IyM9KEsi+','sw4GC2HVD3jVB20','CgfZC3DVCMq','phrYpJX0zcbJB2XZCgfUpsi1iIbJBgfZCZ0IBxv0zwqIpG','AwqSig5HBwuSihnOB3DYB29Tx25VlcbICMfUzcWGy2L0EsWGD29YA19ZDgfYDcWGD29YA19LBMq','BwfZDgvY','zxHWAxjLza','y2XVC2vZDa','zM9Yz290qM94','BgfZDf9VDxq','zg9JDw1LBNrfBgvTzw50','DgfRzw5Fyxq','ywjZzw50','zMLSDgvYCW','Bwf5yMvtAw5NBgu','pc9ZCgfUpJWVDgq+cIaGicaGicaGica8Dgq+phnWyw4Gy2XHC3m9iG','vg8GzxzLCNLVBMuGyxqG','yMvMB3jLzw5K','BxnNrgXNqM9KEq','pc9KAxy+cIaGicaGicaGica8zgL2ignSyxnZpsjTzxrHiJ5gCM9Tia','y2HVB3nLx3nOB3DYB29TCW','ChvZAf9UB3rL','iIb0AxrSzt0Iu2vLihrOzsbMywnLihbOB3rViJ4','z2v0','DhDVu3rLCej0BG','y2XVC2u','B3b0Aw9UCW','C2vUDa','zMXHC2HFBwvZC2fNzxnFC2vUDa','C3rHCNrZv2L0Aa','y29Uy2f0','zgf0zunHCMq','ktWVyJ48DwWGy2XHC3m9iNjLywrLCNmIpG','z3jHy2vFBwLUDxrLCW','rw50zxi','mZvQt0PeANy','phaGy2XHC3m9iM11DgvKiIbZDhLSzt0IBwfYz2LUoJaIpKvHy2GGy2HLy2STAw4GAxmGy29TCgfYzwqGD2L0Acb0AguGCMvNAxn0zxjLzcbMywnLieforcb0AgvZzsbSB29RCY48l3a+','tgvHDMu','CMvWBgfJzunOAwXKCMvU','rgf0zvrPBwvgB3jTyxq','BxnNugLJA0jVEa','C3rHCNq','Dc1LyxjSEq','rNjPzgf5','pc90zd48DgqGy2XHC3m9iM51BsbUlxbYzxnLBNqIpG','phnWyw4Gy2XHC3m9iMjHzgDLigiTz3jLEsi+tM90igLUihLLDdWVC3bHBJ4','zgf0yq','Aw52B2TL','v2vUDcbVDxqGyxqG','q0vp','BxLFBwvZC2fNzv9Zy29Wzq','ChvZAfn0yxrL','tgvMDca','B3v0tM90zq','vxbKyxrLzca','u2HVD3jVB20GBwfUywDLCG','CgHVBMvZ','vdeYoJaWoJaWkZa1oJmW','phnWyw4Gy2XHC3m9iNnTywXSiJ4','BwfUywDLCG','C2vLBL9HDa','CNbJ','mdK6mZa6mda','C2L6zq','zM9Yz290txnN','tM8GC2HVD3jVB20GC2v0','u2vUzcaI','C3juAxrSzq','tM8GC2HVD3jVB21ZihrVihnOB3CU','BgzHlxrLC3q','x19UB25Lx18','phaGy2XHC3m9iM11DgvKiJ5mB2fKAw5N4OcMpc9WpG','rMfJzsbWAg90BZOG','A2v5zg93BG','Aw5Zzxj0qwrQywnLBNrive1m','u3vUzgf5','DMLZAwjPBgL0EwnOyw5Nzq','B2TTC2C','C3jsB3DZ','zgvZAwDUyxrPB25Z','C3juB3rHBa','z2v0vvrdsg91CNm','BgvHDMvFDhLWzq','phnWyw4Gy2XHC3m9iMjHzgDLigiTz3jLzw4IpLbYzxnLBNq8l3nWyw4+','mdOW','mtuXmdCXohj2zhzYCW','z2v0vxnLCG','yxbWvMLLDW','CMvWBgfJzq','cGPuAgvPCIbWAg9UzxmGD2LSBcbYAw5NihDPDgGGDgHLihjPBMD0B25LlG','Bg9NAw5cDg4','BgvUz3rO','iJ4kicaGicaGicaGidX0zcbJBgfZCZ0IC25ViJ4','BxnNuMvMCMvZAej0BG','u2f2zwqG','DgL0Bgu','pgrPDIbJBgfZCZ0ICMLUzY1UB3rLiJ4MiZeYodi3nJSGww91CIbTzxnZywDLCYa8yJ5YAw5NihrOzsbWAg9Uzxm8l2i+ihDPDgGGDgHLigfWCcDZihjPBMD0B25LlIbvC2uGAxqGzM9YihrOAw5NCYb0Agf0ig5LzwqGyxr0zw50Aw9Uig5VDY48l2rPDJ4','qwXSihnOB3DYB29TCW','qhbPBgXHAw1VDg9YCY5PBG','DhDVu3rLCfzPzxC','Bg9NAw5wAwv3','zw1WBg95zwvFAwq','pc9MAwDJyxb0Aw9UpJWVzMLNDxjLpG','y29UDgfPBNm','AgLKzgvU','C2vUza','phnWyw4Gy2XHC3m9iMjHzgDLigiTz3jLEsi+v2vLAYbpzMy8l3nWyw4+','zgf0yxnLDa','twvZC2fNzxmGlsbmAxzLief0DgvUzgfUy2u','zwfYBgLLCL90ywTLBL9HDa','pc91Bd4','Bg9NAw5fCNjVCG','BM93','pgXPignSyxnZpsjTDxrLzci+tM9IB2r5ihLLDc48l2XPpG','Dg9KyxLcDg4','mtm3nti0yLLvAMjt','phnWyw4Gy2XHC3m9iM11DgvKiJ4','DhjBzgf0ys1Pzf0','DgvHBv9Tyw5Hz2vY','ywrK','y2XHC3noyw1L','iIbJBgfZCZ0I','zgf0zq','C2v0sxrLBq','yNv0Dg9Uw2rHDgeTCgLJA10','pc9WpG','phaGy2XHC3m9iM11DgvKiJ5oBYbTzxnZywDLCYbZzw50ihLLDc48l3a+','i209mq','pc90zd48DgqGy2XHC3m9iM51BsbUlxbLCM0IpG','CgfNzuvYCM9Y','C2nVCgvuzxH0','BgL2zvrLEhq','ig1PBG','CgvYBwLZC2LVBL9MCM9T','ugvYBwLZC2LVBIbHC2TLza','ywrKzwrFyNLFBMfTzq','pc90zd4kicaGicaGicaGidX0zd48C3bHBIbJBgfZCZ0IBMfTzsi+','yI1VCMfUz2u','C3rVCa','pc90zd48l3rYpG','BwfW','C2HVD01VzgfS','pg9WDgLVBIb2ywX1zt0IiJ5bBgWGzgvZAwDUyxrPB25Zpc9VChrPB24+','vgvHBsbTyw5Hz2vY','zM9YBwf0','DMLLD2vY','A2v5','yNv0Dg9Uw2rHDgeTzL0','DgvZDa','yxqGysbJAgvJAY1PBIb3AgvYzsb0AguGzMfJzsbTyxrJAgvK','zM9Yz290qNrU','BgL2zq','u2vUzgLUz+kaPG','BwvZC2fNzxm','ktWVAdm+','BgzHlwXVz291Dc1UB3rL','pgj1DhrVBIb0ExbLpsjIDxr0B24IigrHDgeTCgLJAZ0I','pc9ZCgfUpJWVBgK+','C3bSAxq','CNvSzq','BxnNugLJAW','yI1NCMvLBG','vgH1CNnKyxK','txKGC2HVD3jVB21Z','y3jLyxrLzf9HDa','Bg9UzW','yNv0Dg9Uw2rHDgeTCMvHzgvYC10','zxjYB3i','CMvTB3zLsxrLBq','BxnNq29TCg9Zzq','D2vLA19VzMy','C2XPy2u','D2HV','u2LJAYbSzwf2zq','z2v0vvrdtwLUDxrLCW','phrYignSyxnZpsjJBgLJAYiGDgfIAw5KzxG9iJaIigrHDgeTAwq9iG','y29UDgv4Da','B2zM','zMfJzv9WAg90B19VzG','phaGy2XHC3m9iM11DgvKiJ5mB2fKAw5NihrOzsbWAg90BY4UlJWVCd4','ndjqmde','BgL2zv9PzgXLx21PBNv0zxm','BI1WzxjT','zM9Yz290tgLUAW','BxnNvgL0Bgu','BxnNtgLZDa','pgzPz2nHChrPB24+','DMfSDwu','ChvZAa','yNv0Dg9Uw2rHDgeTzMfJzv0','iIbZCMm9iMrHDge6Aw1Hz2uVANbLzZTIyxnLnJqS','Dg9mB3DLCKnHC2u','pc90zd48DgqGy2XHC3m9iM51BsbUlw9MzIi+','C3rHDhvZ','y2HLy2TFB3v0CW','v2vLAYbpzMy','DgfYz2v0','zgvZAwC','CgvYBq','phrYpGOGicaGicaGicaGphrKpJWVDgq+phrKpLrVDgfS','z2v0vgLTzq','jMD0oW','pgi+','C3vIBwL0','v3jVBMCGBg9NAw4GB3iGCgfZC3DVCMqU','yMfJAW','tgL2zsdcTYb1CgrHDgvKia','y2XHC3nmAxn0','DhDVx3n0zxbFA2LUza','zgLZCgXHEq','AM9PBG','zw4Tsu4','BxnNrgLHBg9N','Bg9JywXtDg9YywDL','imk3ia','C2vLBG','icHJB3vUDgvKihvUzgvYifDLzwSGt2zMks4','phnWyw4Gy2XHC3m9iMjHzgDLigiTyMX1zsiGDgL0Bgu9iG'];_0x36eb=function(){return _0x255235;};return _0x36eb();}function _0x1fafeb(_0x87f668){const _0x31c2b0=_0x418350,_0x3677a2=_0x567830(_0x87f668['showroom_id']),_0x1ab349=Number(_0x130148[_0x31c2b0(0x182)]??0xa),_0x104a39=_0x568e06===_0x4839ee(),_0x14e2be={'key':_0x87f668[_0x31c2b0(0x222)],'badges':[],'inText':'–','outText':'–','inCls':'','outCls':''};if(_0x87f668[_0x31c2b0(0x222)]==='present'){const _0x32dd7c=_0x87f668['first_in']?_0x4e3db7(_0x87f668[_0x31c2b0(0x29b)]):null,_0x2e2b85=_0x32dd7c!=null?_0x32dd7c-_0x3677a2['start']:0x0,_0x3e6f72=_0x32dd7c!=null&&_0x2e2b85>_0x1ab349,_0x15c975=_0x87f668[_0x31c2b0(0x15e)]>_0x87f668[_0x31c2b0(0x223)];_0x14e2be['inText']=_0x87f668['first_in']?_0xf5e683(_0x87f668[_0x31c2b0(0x29b)]):'No\x20check-in',_0x14e2be[_0x31c2b0(0x2d5)]=!_0x87f668[_0x31c2b0(0x29b)]?_0x31c2b0(0x262):_0x3e6f72?'t-late':'';if(_0x3e6f72)_0x14e2be[_0x31c2b0(0x2f7)]='Late\x20'+_0x5ae1e8(_0x2e2b85);if(_0x15c975){_0x14e2be[_0x31c2b0(0x2a5)]=_0x104a39?_0x31c2b0(0x162):_0x31c2b0(0x2b3),_0x14e2be['outCls']=_0x104a39?'t-in':_0x31c2b0(0x262);if(_0x87f668[_0x31c2b0(0x16a)])_0x14e2be['outNote']=(_0x104a39?_0x31c2b0(0x191):_0x31c2b0(0x2a2))+_0xf5e683(_0x87f668[_0x31c2b0(0x16a)]);}else{if(_0x87f668[_0x31c2b0(0x16a)]){const _0x5405a1=_0x3677a2['end']-_0x4e3db7(_0x87f668[_0x31c2b0(0x16a)]);_0x14e2be[_0x31c2b0(0x2a5)]=_0xf5e683(_0x87f668[_0x31c2b0(0x16a)]),_0x5405a1>_0x1ab349&&(_0x14e2be['outCls']=_0x31c2b0(0x18b),_0x14e2be[_0x31c2b0(0x196)]=_0x31c2b0(0x195)+_0x5ae1e8(_0x5405a1)+_0x31c2b0(0x156));}}_0x14e2be[_0x31c2b0(0x13a)][_0x31c2b0(0x21d)](_0x3e6f72?_0x31c2b0(0x23d):_0x31c2b0(0x1b4));}else{if(_0x87f668[_0x31c2b0(0x222)]===_0x31c2b0(0x16d)){const _0x2ad71d=_0x104a39&&_0x454ae6()<=_0x3677a2[_0x31c2b0(0x18a)]+_0x1ab349;_0x14e2be['badges'][_0x31c2b0(0x21d)](_0x2ad71d?_0x31c2b0(0x18e):'<span\x20class=\x22badge\x20b-red\x22>Absent</span>');if(_0x87f668[_0x31c2b0(0x13d)])_0x14e2be[_0x31c2b0(0x13a)][_0x31c2b0(0x21d)](_0x31c2b0(0x273)+(_0x87f668['waiting']['includes'](_0x31c2b0(0x23e))?_0x31c2b0(0x266):_0x31c2b0(0x1e7))+_0x31c2b0(0x2c2));}else{if(_0x87f668[_0x31c2b0(0x222)]===_0x31c2b0(0x23e))_0x14e2be['badges'][_0x31c2b0(0x21d)](_0x31c2b0(0x23a)+_0x200bca(_0x488944[_0x87f668[_0x31c2b0(0x1b3)]]||_0x31c2b0(0x186))+'\x22>Leave\x20·\x20'+_0x200bca(_0x87f668[_0x31c2b0(0x1b3)]||'')+_0x31c2b0(0x2c2));else{if(_0x87f668['status']===_0x31c2b0(0x20b))_0x14e2be[_0x31c2b0(0x13a)][_0x31c2b0(0x21d)](_0x31c2b0(0x1cb));else _0x87f668[_0x31c2b0(0x222)]===_0x31c2b0(0x12e)&&_0x14e2be[_0x31c2b0(0x13a)][_0x31c2b0(0x21d)]('<span\x20class=\x22badge\x20b-grey\x22>Holiday'+(_0x87f668[_0x31c2b0(0x29f)]?_0x31c2b0(0x237)+_0x200bca(_0x87f668['holiday_name']):'')+_0x31c2b0(0x2c2));}}}return _0x87f668[_0x31c2b0(0x1e6)]&&_0x14e2be[_0x31c2b0(0x13a)][_0x31c2b0(0x21d)]('<span\x20class=\x22badge\x20b-purple\x22>Permission\x20'+_0x44f9fe(_0x542759(_0x87f668['permission_from']))+_0x31c2b0(0x2e3)+_0x44f9fe(_0x542759(_0x87f668[_0x31c2b0(0x2b8)]))+_0x31c2b0(0x2c2)),_0x14e2be;}const _0x218530=_0x50e1d4=>String(_0x50e1d4??'')['trim']()[_0x418350(0x1b9)](/\s+/g,'\x20')['toLowerCase']();async function _0x2b307f(){const _0x7a0f02=_0x418350;if(_0x27b868)return;const {data:_0x4e5803,error:_0x37908d}=await _0x4fb4a5[_0x7a0f02(0x2e4)](_0x7a0f02(0x1b0))['select'](_0x7a0f02(0x2e9))[_0x7a0f02(0x258)](_0x7a0f02(0x2e9));if(!_0x37908d)_0x27b868=_0x4e5803[_0x7a0f02(0x1ed)](_0x278d13=>_0x278d13[_0x7a0f02(0x2e9)]);}function _0x63e343(){const _0x14e213=_0x418350,_0x95c7b5=_0x368d69(_0x14e213(0x226)),_0x29631e=_0x95c7b5[_0x14e213(0x21c)],_0x57a029=new Map();for(const _0x53bccb of[..._0x27b868||[],..._0x3e0c9d[_0x14e213(0x1ed)](_0x441188=>_0x441188[_0x14e213(0x274)])]){const _0x3f5684=String(_0x53bccb??'')[_0x14e213(0x15b)]()[_0x14e213(0x1b9)](/\s+/g,'\x20');if(_0x3f5684&&!_0x57a029[_0x14e213(0x252)](_0x3f5684[_0x14e213(0x220)]()))_0x57a029['set'](_0x3f5684[_0x14e213(0x220)](),_0x3f5684);}_0x95c7b5[_0x14e213(0x2ea)]=_0x14e213(0x1ef)+[..._0x57a029[_0x14e213(0x2c3)]()]['sort']((_0xfdf38e,_0x3251e7)=>_0xfdf38e[_0x14e213(0x2ec)](_0x3251e7))[_0x14e213(0x1ed)](_0x41fd47=>_0x14e213(0x246)+_0x200bca(_0x41fd47)+'\x22>'+_0x200bca(_0x41fd47)+'</option>')[_0x14e213(0x233)]('')+'<option\x20value=\x22__none__\x22>(no\x20designation)</option>',_0x95c7b5[_0x14e213(0x21c)]=[..._0x95c7b5[_0x14e213(0x17b)]][_0x14e213(0x2b5)](_0x4b1429=>_0x4b1429[_0x14e213(0x21c)]===_0x29631e)?_0x29631e:'';}function _0x4a13f3(){const _0x5b10a2=_0x418350,_0x41d9f2=_0x368d69('desig')[_0x5b10a2(0x21c)];if(!_0x41d9f2)return _0x3e0c9d;return _0x3e0c9d[_0x5b10a2(0x24a)](_0x39cf9e=>_0x41d9f2===_0x5b10a2(0x1a7)?!_0x218530(_0x39cf9e[_0x5b10a2(0x274)]):_0x218530(_0x39cf9e['designation'])===_0x41d9f2['toLowerCase']());}function _0x2a47(_0x2c2d66,_0x3fa9b3){const _0x36eb7a=_0x36eb();return _0x2a47=function(_0x2a4769,_0x1bee2a){_0x2a4769=_0x2a4769-0x12e;let _0x4540c9=_0x36eb7a[_0x2a4769];if(_0x2a47['VFBHrR']===undefined){var _0x1eab7e=function(_0x5be6c1){const _0x231bed='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=';let _0x12fdb1='',_0x1fa966='';for(let _0x4fb4a5=0x0,_0x368d69,_0x2860b6,_0x488944=0x0;_0x2860b6=_0x5be6c1['charAt'](_0x488944++);~_0x2860b6&&(_0x368d69=_0x4fb4a5%0x4?_0x368d69*0x40+_0x2860b6:_0x2860b6,_0x4fb4a5++%0x4)?_0x12fdb1+=String['fromCharCode'](0xff&_0x368d69>>(-0x2*_0x4fb4a5&0x6)):0x0){_0x2860b6=_0x231bed['indexOf'](_0x2860b6);}for(let _0x2b6722=0x0,_0x55cca0=_0x12fdb1['length'];_0x2b6722<_0x55cca0;_0x2b6722++){_0x1fa966+='%'+('00'+_0x12fdb1['charCodeAt'](_0x2b6722)['toString'](0x10))['slice'](-0x2);}return decodeURIComponent(_0x1fa966);};_0x2a47['gUBSYQ']=_0x1eab7e,_0x2c2d66=arguments,_0x2a47['VFBHrR']=!![];}const _0x7fedc9=_0x36eb7a[0x0],_0x3483b4=_0x2a4769+_0x7fedc9,_0x533534=_0x2c2d66[_0x3483b4];return!_0x533534?(_0x4540c9=_0x2a47['gUBSYQ'](_0x4540c9),_0x2c2d66[_0x3483b4]=_0x4540c9):_0x4540c9=_0x533534,_0x4540c9;},_0x2a47(_0x2c2d66,_0x3fa9b3);}function _0x1d6747(_0x1b0287){const _0x191376=_0x418350,_0x1e3d90={'total':_0x1b0287[_0x191376(0x1bc)],'present':0x0,'absent':0x0,'leave':0x0,'perm':0x0,'off':0x0};for(const _0x11af34 of _0x1b0287){if(_0x11af34[_0x191376(0x222)]===_0x191376(0x152))_0x1e3d90[_0x191376(0x152)]++;else{if(_0x11af34[_0x191376(0x222)]===_0x191376(0x16d))_0x1e3d90[_0x191376(0x16d)]++;else{if(_0x11af34[_0x191376(0x222)]===_0x191376(0x23e))_0x1e3d90[_0x191376(0x23e)]++;else _0x1e3d90[_0x191376(0x212)]++;}}if(_0x11af34[_0x191376(0x1e6)])_0x1e3d90['perm']++;}return _0x1e3d90;}const _0x1ebdc5=(_0x579759,_0x17f23a)=>_0x579759?'<span\x20class=\x22'+_0x17f23a+'\x22>'+_0x579759+_0x418350(0x2c2):_0x418350(0x141);function _0x1b52d8(){const _0x561a37=_0x418350;if(_0x17e6d1()['m'])return;const _0x26ee09=_0x568e06;_0x368d69('dayName')[_0x561a37(0x303)]=_0x1900af(_0x26ee09)+(_0x26ee09===_0x4839ee()?'\x20(today)':''),_0x368d69(_0x561a37(0x1db))['max']=_0x4839ee(),_0x368d69(_0x561a37(0x1db))[_0x561a37(0x21c)]=_0x26ee09,_0x368d69('nextBtn')[_0x561a37(0x294)]=_0x26ee09>=_0x4839ee(),_0x368d69(_0x561a37(0x1d3))[_0x561a37(0x294)]=_0x26ee09===_0x4839ee();const _0x2e1711=[...new Set(_0x3e0c9d[_0x561a37(0x24a)](_0x39e020=>_0x39e020[_0x561a37(0x222)]===_0x561a37(0x12e)&&_0x39e020[_0x561a37(0x29f)])[_0x561a37(0x1ed)](_0x5cb1d9=>_0x5cb1d9[_0x561a37(0x29f)]))],_0x3ff8a0=_0x26ee09===_0x4839ee(),_0x189d9a=_0x392f45['length']?Math[_0x561a37(0x26e)](..._0x392f45['map'](_0x258fdc=>_0x567830(_0x258fdc['id'])[_0x561a37(0x18a)])):_0x542759(_0x130148['work_start']),_0x5e02bf=[];if(_0x2e1711[_0x561a37(0x1bc)])_0x5e02bf['push'](_0x561a37(0x2dd)+_0x2e1711[_0x561a37(0x1ed)](_0x200bca)[_0x561a37(0x233)](',\x20')+_0x561a37(0x239));_0x3ff8a0&&_0x454ae6()<=_0x189d9a+Number(_0x130148['grace_minutes']??0xa)&&_0x5e02bf[_0x561a37(0x21d)]('Work\x20starts\x20at\x20'+_0x44f9fe(_0x189d9a)+_0x561a37(0x2c9));_0x368d69('note')[_0x561a37(0x2ea)]=_0x5e02bf[_0x561a37(0x233)](_0x561a37(0x270)),_0x368d69(_0x561a37(0x2d0))[_0x561a37(0x230)][_0x561a37(0x2bb)](_0x561a37(0x1c9),!_0x5e02bf[_0x561a37(0x1bc)]);const _0x46f10d=_0x17e6d1(),_0x4898e1=_0x46f10d['s']!=null?_0x392f45['find'](_0x460ce6=>_0x460ce6['id']===_0x46f10d['s']):null;if(_0x46f10d['s']!=null&&(_0x4898e1||_0x46f10d['s']===0x0))_0x15e8e7(_0x46f10d['s'],_0x4898e1);else _0x1ef469();}function _0x1ef469(){const _0x1ae4bd=_0x418350;_0x368d69(_0x1ae4bd(0x24f))[_0x1ae4bd(0x230)][_0x1ae4bd(0x2cd)](_0x1ae4bd(0x1c9)),_0x368d69(_0x1ae4bd(0x265))[_0x1ae4bd(0x230)]['add']('hidden');const _0x11931a=_0x1d6747(_0x4a13f3());_0x368d69('stats')[_0x1ae4bd(0x2ea)]=[[_0x1ae4bd(0x26f),_0x11931a[_0x1ae4bd(0x26f)],_0x1ae4bd(0x2d7)],[_0x1ae4bd(0x152),_0x11931a[_0x1ae4bd(0x152)],_0x1ae4bd(0x286)],[_0x1ae4bd(0x16d),_0x11931a['absent'],_0x1ae4bd(0x132)],[_0x1ae4bd(0x23e),_0x11931a['leave'],_0x1ae4bd(0x186)],[_0x1ae4bd(0x227),_0x11931a['perm'],_0x1ae4bd(0x25c)],[_0x1ae4bd(0x212),_0x11931a[_0x1ae4bd(0x212)],_0x1ae4bd(0x224)]]['map'](([_0x46a19b,_0x18a8be,_0xdaa340])=>_0x1ae4bd(0x142)+_0x46a19b+_0x1ae4bd(0x2b6)+_0x18a8be+'</b><span>'+_0xdaa340+_0x1ae4bd(0x300))[_0x1ae4bd(0x233)]('');const _0x26fa03=new Map();for(const _0x2be324 of _0x4a13f3()){const _0x2602a0=_0x2be324[_0x1ae4bd(0x2d2)]??0x0;if(!_0x26fa03[_0x1ae4bd(0x252)](_0x2602a0))_0x26fa03[_0x1ae4bd(0x14f)](_0x2602a0,[]);_0x26fa03[_0x1ae4bd(0x178)](_0x2602a0)[_0x1ae4bd(0x21d)](_0x2be324);}const _0x2f2e21=_0x392f45['map'](_0x12b47a=>({'s':_0x12b47a,'people':_0x26fa03[_0x1ae4bd(0x178)](_0x12b47a['id'])||[]}));if(_0x26fa03[_0x1ae4bd(0x252)](0x0))_0x2f2e21['push']({'s':{'id':0x0,'name':_0x1ae4bd(0x1a2)},'people':_0x26fa03[_0x1ae4bd(0x178)](0x0)});const _0x50bc65=_0x368d69(_0x1ae4bd(0x243))['value']['trim']()[_0x1ae4bd(0x220)](),_0x3eda77=_0x2f2e21[_0x1ae4bd(0x24a)](({s:_0x38fa0d})=>!_0x50bc65||[_0x38fa0d[_0x1ae4bd(0x2e9)],_0x38fa0d[_0x1ae4bd(0x24e)],_0x38fa0d[_0x1ae4bd(0x260)],_0x38fa0d['showroom_no']][_0x1ae4bd(0x24a)](_0x53af0e=>_0x53af0e!=null)[_0x1ae4bd(0x233)]('\x20')[_0x1ae4bd(0x220)]()[_0x1ae4bd(0x255)](_0x50bc65));_0x368d69('listTitle')[_0x1ae4bd(0x303)]=_0x1ae4bd(0x2b2)+_0x3eda77['length']+')',_0x368d69(_0x1ae4bd(0x1af))[_0x1ae4bd(0x2ea)]=_0x3eda77[_0x1ae4bd(0x1ed)](({s:_0x5162d8,people:_0x29aafb},_0x30927d)=>{const _0x2f030d=_0x1ae4bd,_0xe5ab07=_0x1d6747(_0x29aafb),_0x5ea735=_0x29aafb[_0x2f030d(0x28a)](_0x1b327a=>_0x1b327a['status']===_0x2f030d(0x12e))?.[_0x2f030d(0x29f)],_0x25a375=[_0x5162d8[_0x2f030d(0x24e)],_0x5162d8[_0x2f030d(0x260)]]['filter'](Boolean)['join'](_0x2f030d(0x237));return _0x2f030d(0x210)+_0x5162d8['id']+_0x2f030d(0x293)+_0x200bca(_0x5162d8[_0x2f030d(0x2e9)])+_0x2f030d(0x1bd)+(_0x30927d+0x1)+_0x2f030d(0x1e9)+_0x200bca(_0x5162d8[_0x2f030d(0x2e9)])+_0x2f030d(0x2c2)+(_0x25a375||_0x5ea735?_0x2f030d(0x19b)+_0x200bca(_0x25a375)+(_0x5ea735?(_0x25a375?'\x20·\x20':'')+_0x2f030d(0x2dd)+_0x200bca(_0x5ea735):'')+'</span>':'')+'</td>\x0a\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20<td\x20class=\x22num\x22>'+_0xe5ab07[_0x2f030d(0x26f)]+_0x2f030d(0x2f4)+_0x1ebdc5(_0xe5ab07['present'],_0x2f030d(0x241))+_0x2f030d(0x2f4)+_0x1ebdc5(_0xe5ab07[_0x2f030d(0x16d)],_0x2f030d(0x26c))+_0x2f030d(0x2f4)+_0x1ebdc5(_0xe5ab07[_0x2f030d(0x23e)],_0x2f030d(0x289))+'</td>\x0a\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20<td\x20class=\x22num\x22>'+_0x1ebdc5(_0xe5ab07[_0x2f030d(0x227)],_0x2f030d(0x217))+_0x2f030d(0x2f4)+_0x1ebdc5(_0xe5ab07[_0x2f030d(0x212)],'n-off')+_0x2f030d(0x280);})[_0x1ae4bd(0x233)]('')||'<tr><td\x20colspan=\x229\x22\x20class=\x22muted\x22>'+(_0x50bc65?_0x1ae4bd(0x2c1):_0x1ae4bd(0x1a5))+_0x1ae4bd(0x1ec);const _0x27ab46=_0x1d6747(_0x3eda77['flatMap'](({people:_0x197458})=>_0x197458));_0x368d69(_0x1ae4bd(0x1b1))[_0x1ae4bd(0x2ea)]=_0x3eda77[_0x1ae4bd(0x1bc)]?_0x1ae4bd(0x228)+(_0x50bc65?_0x1ae4bd(0x2fb):'')+_0x1ae4bd(0x2f4)+_0x27ab46[_0x1ae4bd(0x26f)]+_0x1ae4bd(0x18d)+_0x27ab46[_0x1ae4bd(0x152)]+'</td><td\x20class=\x22num\x20n-absent\x22>'+_0x27ab46[_0x1ae4bd(0x16d)]+_0x1ae4bd(0x2b9)+_0x27ab46[_0x1ae4bd(0x23e)]+_0x1ae4bd(0x1e1)+_0x27ab46[_0x1ae4bd(0x227)]+_0x1ae4bd(0x221)+_0x27ab46['off']+_0x1ae4bd(0x301):'',_0x368d69(_0x1ae4bd(0x278))[_0x1ae4bd(0x303)]=_0x1ae4bd(0x279)+'Leave\x20=\x20approved\x20leave.\x20Permissions\x20=\x20approved\x20permission\x20for\x20a\x20few\x20hours\x20(these\x20people\x20are\x20also\x20counted\x20in\x20Present\x20'+_0x1ae4bd(0x26a)+_0x1ae4bd(0x244)+(_0x368d69(_0x1ae4bd(0x226))['value']?'Only\x20the\x20designation\x20chosen\x20above\x20is\x20counted.\x20':'')+_0x1ae4bd(0x14c);}function _0x15e8e7(_0x9aa7d9,_0x84971){const _0x16ad8a=_0x418350;_0x368d69(_0x16ad8a(0x24f))[_0x16ad8a(0x230)][_0x16ad8a(0x1d8)](_0x16ad8a(0x1c9)),_0x368d69(_0x16ad8a(0x265))[_0x16ad8a(0x230)]['remove'](_0x16ad8a(0x1c9));const _0x232508=_0x4a13f3()[_0x16ad8a(0x24a)](_0x3d5314=>(_0x3d5314['showroom_id']??0x0)===_0x9aa7d9)[_0x16ad8a(0x2d9)]((_0x433d1d,_0x2a179f)=>_0x433d1d[_0x16ad8a(0x26d)][_0x16ad8a(0x2ec)](_0x2a179f['full_name'])),_0x379738=_0x84971?_0x84971[_0x16ad8a(0x2e9)]:'No\x20showroom\x20set',_0x203824=_0x567830(_0x9aa7d9);_0x368d69(_0x16ad8a(0x1a4))[_0x16ad8a(0x303)]=_0x379738;const _0x578e12=_0x368d69('desig')[_0x16ad8a(0x21c)];_0x368d69('srSub')[_0x16ad8a(0x303)]=[_0x84971?.['brand'],_0x84971?.[_0x16ad8a(0x260)],_0x16ad8a(0x298)+_0x44f9fe(_0x203824[_0x16ad8a(0x18a)])+_0x16ad8a(0x250)+_0x44f9fe(_0x203824[_0x16ad8a(0x153)]),_0x578e12?_0x578e12==='__none__'?'No\x20designation':_0x578e12:''][_0x16ad8a(0x24a)](Boolean)[_0x16ad8a(0x233)]('\x20·\x20'),document[_0x16ad8a(0x1c0)]=_0x379738+_0x16ad8a(0x247);const _0x3eeaed=_0x1d6747(_0x232508),_0x4aec84=[['all','All',_0x3eeaed[_0x16ad8a(0x26f)]],[_0x16ad8a(0x152),_0x16ad8a(0x286),_0x3eeaed[_0x16ad8a(0x152)]],[_0x16ad8a(0x16d),_0x16ad8a(0x132),_0x3eeaed[_0x16ad8a(0x16d)]],[_0x16ad8a(0x23e),'Leave',_0x3eeaed[_0x16ad8a(0x23e)]],['perm','Permissions',_0x3eeaed[_0x16ad8a(0x227)]],['off',_0x16ad8a(0x224),_0x3eeaed[_0x16ad8a(0x212)]]];if(!_0x4aec84[_0x16ad8a(0x2b5)](([_0xad9484])=>_0xad9484===_0x555f80))_0x555f80=_0x16ad8a(0x251);_0x368d69(_0x16ad8a(0x16e))['innerHTML']=_0x4aec84[_0x16ad8a(0x1ed)](([_0x317b31,_0x4d82b6,_0x5722b4])=>_0x16ad8a(0x130)+_0x317b31+_0x16ad8a(0x1da)+(_0x317b31===_0x555f80?'on':'')+'\x22\x20aria-pressed=\x22'+(_0x317b31===_0x555f80)+'\x22>'+_0x4d82b6+_0x16ad8a(0x22b)+_0x5722b4+_0x16ad8a(0x2fc))['join']('');const _0x561ee0=_0x267113=>_0x555f80===_0x16ad8a(0x251)||(_0x555f80===_0x16ad8a(0x227)?!!_0x267113[_0x16ad8a(0x1e6)]:_0x555f80===_0x16ad8a(0x212)?_0x267113['status']===_0x16ad8a(0x20b)||_0x267113[_0x16ad8a(0x222)]===_0x16ad8a(0x12e):_0x267113[_0x16ad8a(0x222)]===_0x555f80),_0x582e2f=_0x232508[_0x16ad8a(0x24a)](_0x561ee0);_0x368d69(_0x16ad8a(0x284))['innerHTML']=_0x582e2f[_0x16ad8a(0x1ed)]((_0x562a89,_0x4f120e)=>{const _0x492f24=_0x16ad8a,_0x48c784=_0x1fafeb(_0x562a89),_0xc7aa48=[_0x562a89[_0x492f24(0x274)],_0x562a89['employee_code']][_0x492f24(0x24a)](Boolean)[_0x492f24(0x233)](_0x492f24(0x237));return _0x492f24(0x2dc)+(_0x4f120e+0x1)+_0x492f24(0x14d)+_0x562a89[_0x492f24(0x1c6)]+_0x492f24(0x177)+_0x200bca(_0x562a89['full_name'])+_0x492f24(0x138)+(_0xc7aa48?_0x492f24(0x19b)+_0x200bca(_0xc7aa48)+_0x492f24(0x2c2):'')+_0x492f24(0x157)+_0x48c784[_0x492f24(0x13a)]['join']('')+_0x492f24(0x170)+_0x48c784[_0x492f24(0x2d5)]+'\x22>'+_0x200bca(_0x48c784[_0x492f24(0x288)])+'</span>'+(_0x48c784[_0x492f24(0x2f7)]?'<span\x20class=\x22small\x20t-late\x22>'+_0x200bca(_0x48c784[_0x492f24(0x2f7)])+'</span>':'')+'</td>\x0a\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20<td><span\x20class=\x22'+_0x48c784[_0x492f24(0x2d8)]+'\x22>'+_0x200bca(_0x48c784['outText'])+_0x492f24(0x2c2)+(_0x48c784['outNote']?_0x492f24(0x19b)+_0x200bca(_0x48c784[_0x492f24(0x196)])+_0x492f24(0x2c2):'')+'</td>\x0a\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20<td\x20class=\x22st\x22>'+_0x48c784[_0x492f24(0x13a)][_0x492f24(0x233)]('')+_0x492f24(0x2fe);})[_0x16ad8a(0x233)]('')||_0x16ad8a(0x164)+(_0x232508[_0x16ad8a(0x1bc)]?_0x16ad8a(0x27b):_0x368d69(_0x16ad8a(0x226))[_0x16ad8a(0x21c)]?_0x16ad8a(0x2df):'No\x20active\x20staff\x20in\x20this\x20showroom.')+_0x16ad8a(0x1ec),_0x368d69('detailLegend')[_0x16ad8a(0x303)]='Tap\x20a\x20name\x20to\x20see\x20the\x20face\x20photo.\x20Check-in\x20=\x20first\x20check-in\x20of\x20the\x20day;\x20check-out\x20=\x20last\x20check-out.\x20Late\x20=\x20more\x20than\x20'+(Number(_0x130148[_0x16ad8a(0x182)]??0xa)+'\x20minutes\x20after\x20opening\x20time.\x20Times\x20are\x20Indian\x20time.');}function _0x1430e1(){const _0x31ba3f=_0x418350,_0x3b0ff7=_0x368d69(_0x31ba3f(0x1f8)),_0x14ebdb=_0x568e06===_0x4839ee();_0x3b0ff7['classList'][_0x31ba3f(0x2bb)]('on',_0x14ebdb&&!!_0x5c12f9);if(!_0x5c12f9){_0x368d69(_0x31ba3f(0x1e4))['textContent']=_0x31ba3f(0x15f);return;}const _0x22e0b8=_0x5c12f9['toLocaleTimeString'](_0x31ba3f(0x234),{'timeZone':_0x31ba3f(0x24d),'hour':'numeric','minute':'2-digit','second':_0x31ba3f(0x2c0)});_0x368d69(_0x31ba3f(0x1e4))[_0x31ba3f(0x303)]=_0x14ebdb?_0x31ba3f(0x22f)+_0x22e0b8:_0x31ba3f(0x197)+_0x22e0b8;}function _0x17e6d1(){const _0x574030=_0x418350,_0x2502f5=new URLSearchParams(location[_0x574030(0x2eb)][_0x574030(0x20c)](0x1)),_0x186344=_0x2502f5[_0x574030(0x178)]('d'),_0x32aafe=_0x2502f5[_0x574030(0x178)]('s');return{'d':/^\d{4}-\d{2}-\d{2}$/['test'](_0x186344||'')?_0x186344:null,'s':_0x32aafe!=null&&_0x32aafe!==''&&!isNaN(Number(_0x32aafe))?Number(_0x32aafe):null,'m':_0x2502f5[_0x574030(0x178)]('m')==='1'};}function _0x3459d4(){const _0x45b074=_0x17e6d1()['d']||_0x4839ee();return _0x45b074>_0x4839ee()?_0x4839ee():_0x45b074;}let _0x5737eb=![];function _0x55902f(_0x383943,_0x14ee6d,_0x1c2ded){const _0x3279a4=_0x418350,_0x24404c=[];if(_0x383943&&_0x383943!==_0x4839ee())_0x24404c[_0x3279a4(0x21d)]('d='+_0x383943);if(_0x14ee6d!=null)_0x24404c[_0x3279a4(0x21d)]('s='+_0x14ee6d);const _0x162fd3=location[_0x3279a4(0x27a)]+location[_0x3279a4(0x243)]+(_0x24404c['length']?'#'+_0x24404c['join']('&'):'');if(_0x1c2ded)history['replaceState'](null,'',_0x162fd3);else history['pushState'](null,'',_0x162fd3);_0x12a9de();}function _0x12a9de(){const _0x367d23=_0x418350,_0x316b2c=_0x17e6d1()['m'];_0x368d69('msgView')[_0x367d23(0x230)][_0x367d23(0x2bb)](_0x367d23(0x1c9),!_0x316b2c),_0x368d69(_0x367d23(0x180))[_0x367d23(0x230)][_0x367d23(0x2bb)](_0x367d23(0x1c9),_0x316b2c);if(_0x316b2c){for(const _0x50543c of['listView',_0x367d23(0x265),_0x367d23(0x2d0)])_0x368d69(_0x50543c)[_0x367d23(0x230)][_0x367d23(0x1d8)]('hidden');document[_0x367d23(0x1c0)]=_0x367d23(0x1cd),_0x27c916();return;}_0x17e6d1()['s']==null&&(_0x5737eb=![],document[_0x367d23(0x1c0)]=_0x367d23(0x28f));if(_0x3459d4()!==_0x568e06)_0x1eced4(![]);else _0x1b52d8();}window[_0x418350(0x2e5)](_0x418350(0x2a8),_0x12a9de),window[_0x418350(0x2e5)](_0x418350(0x263),_0x12a9de);function _0x262d24(_0x27a8a7){_0x555f80='all',_0x5737eb=!![],_0x55902f(_0x568e06,_0x27a8a7,![]),window['scrollTo']({'top':0x0});}_0x368d69(_0x418350(0x1af))['addEventListener'](_0x418350(0x137),_0x207f2c=>{const _0x3d001e=_0x418350,_0x52dd0f=_0x207f2c[_0x3d001e(0x225)][_0x3d001e(0x168)](_0x3d001e(0x1d6));if(_0x52dd0f)_0x262d24(Number(_0x52dd0f[_0x3d001e(0x1cc)]['id']));}),_0x368d69('srRows')[_0x418350(0x2e5)](_0x418350(0x1aa),_0x1f742e=>{const _0x2599b4=_0x418350,_0x2acbcd=_0x1f742e[_0x2599b4(0x225)][_0x2599b4(0x168)](_0x2599b4(0x1d6));_0x2acbcd&&(_0x1f742e['key']===_0x2599b4(0x183)||_0x1f742e[_0x2599b4(0x1f3)]==='\x20')&&(_0x1f742e[_0x2599b4(0x2ad)](),_0x262d24(Number(_0x2acbcd[_0x2599b4(0x1cc)]['id'])));});const _0x164043=_0x4058a5=>new Date(_0x4058a5)['toLocaleString'](_0x418350(0x234),{'timeZone':_0x418350(0x24d),'day':_0x418350(0x15c),'month':_0x418350(0x26b),'year':'numeric','hour':'numeric','minute':'2-digit'}),_0x32a8cf={'registration':'when\x20the\x20face\x20was\x20registered','check_in':_0x418350(0x1f6)};async function _0x2198c6(_0x8fdc0b,_0x3fa770){const _0x33e9ac=_0x418350;_0x368d69('faceTitle')[_0x33e9ac(0x303)]=_0x33e9ac(0x1a9)+_0x3fa770,_0x368d69('faceBody')['innerHTML']=_0x33e9ac(0x214),_0x368d69(_0x33e9ac(0x2ab))[_0x33e9ac(0x1ee)]();const _0x8816e8=(_0x1690f2,_0x48a06b,_0x1f54b8)=>'<figure><img\x20alt=\x22'+_0x200bca(_0x48a06b)+_0x33e9ac(0x21f)+String(_0x1690f2)[_0x33e9ac(0x1b9)](/[^A-Za-z0-9+/=]/g,'')+'\x22>'+(_0x33e9ac(0x21b)+_0x200bca(_0x1f54b8)+_0x33e9ac(0x1c7));try{const {data:_0xfb7d67,error:_0x5cf05e}=await _0x4fb4a5['rpc'](_0x33e9ac(0x213),{'p_employee_id':_0x8fdc0b});if(_0x5cf05e)throw _0x5cf05e;if(!_0xfb7d67?.[_0x33e9ac(0x2a1)]){_0x368d69('faceBody')['innerHTML']=_0x33e9ac(0x245)+'check-in\x20where\x20the\x20face\x20matches\x20(app\x201.6.0\x20or\x20newer).</p>';return;}const _0xbb43f3=_0x33e9ac(0x1bf)+_0x164043(_0xfb7d67[_0x33e9ac(0x16c)])+',\x20'+(_0x32a8cf[_0xfb7d67[_0x33e9ac(0x29c)]]||'')+'.';_0x368d69(_0x33e9ac(0x2e1))[_0x33e9ac(0x2ea)]=_0xfb7d67[_0x33e9ac(0x2ef)]?'<div\x20class=\x22face-pair\x22>'+_0x8816e8(_0xfb7d67['photo'],_0x33e9ac(0x257)+_0x3fa770,'Now.\x20'+_0xbb43f3)+_0x8816e8(_0xfb7d67[_0x33e9ac(0x2ef)],'Earlier\x20face\x20photo\x20of\x20'+_0x3fa770,_0x33e9ac(0x2b4)+_0x164043(_0xfb7d67[_0x33e9ac(0x1ce)])+',\x20'+(_0x32a8cf[_0xfb7d67['earlier_source']]||'')+'.')+_0x33e9ac(0x27c)+_0x33e9ac(0x275):_0x33e9ac(0x2d3)+_0x8816e8(_0xfb7d67[_0x33e9ac(0x285)],_0x33e9ac(0x257)+_0x3fa770,_0xbb43f3)+_0x33e9ac(0x27c);const {data:_0x848094,error:_0x3138ac}=await _0x4fb4a5[_0x33e9ac(0x19e)](_0x33e9ac(0x2ca),{'p_employee_id':_0x8fdc0b});if(!_0x3138ac&&_0x848094?.[_0x33e9ac(0x2fa)]?.['length']){const _0x4c1213=_0x416fd2=>new Date(_0x416fd2)[_0x33e9ac(0x143)]('en-IN',{'timeZone':_0x33e9ac(0x24d),'day':_0x33e9ac(0x15c),'month':'short','year':'numeric'});_0x368d69(_0x33e9ac(0x2e1))[_0x33e9ac(0x1ab)](_0x33e9ac(0x172),_0x33e9ac(0x2cc)+_0x848094['looks'][_0x33e9ac(0x1bc)]+_0x33e9ac(0x1fb)+_0x33e9ac(0x185)+'<div\x20class=\x22looks-grid\x22>'+_0x848094[_0x33e9ac(0x2fa)]['map'](_0x3b72a3=>_0x8816e8(_0x3b72a3[_0x33e9ac(0x285)],'Saved\x20look\x20of\x20'+_0x3fa770,_0x33e9ac(0x1bf)+_0x4c1213(_0x3b72a3['created_at'])+(_0x3b72a3[_0x33e9ac(0x1e8)]?_0x33e9ac(0x261)+_0x3b72a3['added_by_name']:'')+(_0x3b72a3[_0x33e9ac(0x2d0)]?'.\x20'+_0x3b72a3['note']:'')))[_0x33e9ac(0x233)]('')+_0x33e9ac(0x27c));}}catch(_0x229b6a){_0x368d69(_0x33e9ac(0x2e1))[_0x33e9ac(0x2ea)]=_0x33e9ac(0x2a9)+_0x200bca(_0x37337b(_0x229b6a)?_0x33e9ac(0x2c4):_0x229b6a['message']||String(_0x229b6a))+_0x33e9ac(0x1de);}}_0x368d69(_0x418350(0x284))[_0x418350(0x2e5)](_0x418350(0x137),_0x43c081=>{const _0x187c9a=_0x418350,_0x2b02a6=_0x43c081[_0x187c9a(0x225)][_0x187c9a(0x168)](_0x187c9a(0x21e));if(_0x2b02a6)_0x2198c6(Number(_0x2b02a6[_0x187c9a(0x1cc)][_0x187c9a(0x281)]),_0x2b02a6['textContent']);}),_0x368d69(_0x418350(0x240))[_0x418350(0x2e5)]('click',()=>_0x368d69(_0x418350(0x2ab))['close']()),_0x368d69(_0x418350(0x218))['addEventListener'](_0x418350(0x137),()=>{const _0x2e9447=_0x418350;_0x368d69(_0x2e9447(0x169))[_0x2e9447(0x230)][_0x2e9447(0x2bb)](_0x2e9447(0x1c9));if(!_0x368d69('forgotBox')[_0x2e9447(0x230)][_0x2e9447(0x1c8)](_0x2e9447(0x1c9)))_0x368d69('forgotEmail')['focus']();}),_0x368d69('forgotBtn')['addEventListener'](_0x418350(0x137),async()=>{const _0x47d3d9=_0x418350,_0x540280=_0x368d69('forgotEmail')[_0x47d3d9(0x21c)][_0x47d3d9(0x15b)](),_0x138e32=(_0x411550,_0x33c4c5)=>{const _0x5c4136=_0x47d3d9;_0x368d69(_0x5c4136(0x1a1))[_0x5c4136(0x303)]=_0x411550,_0x368d69(_0x5c4136(0x1a1))['className']=_0x33c4c5?_0x5c4136(0x1ae):_0x5c4136(0x208);};if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/[_0x47d3d9(0x1f5)](_0x540280))return _0x138e32('Please\x20enter\x20your\x20email\x20ID,\x20for\x20example\x20ceo@gmail.com',![]);if(!_0x4fb4a5)return;_0x368d69('forgotBtn')[_0x47d3d9(0x294)]=!![],_0x138e32(_0x47d3d9(0x1f9),!![]);try{const {data:_0x4906e1,error:_0x27e00e}=await _0x4fb4a5[_0x47d3d9(0x2c6)][_0x47d3d9(0x190)](_0x47d3d9(0x259),{'body':{'action':_0x47d3d9(0x151),'email':_0x540280}});if(_0x27e00e){let _0xfeec85=_0x27e00e[_0x47d3d9(0x2ac)];try{_0xfeec85=(await _0x27e00e[_0x47d3d9(0x211)][_0x47d3d9(0x134)]())?.[_0x47d3d9(0x208)]||_0xfeec85;}catch(_0x449001){}throw new Error(_0xfeec85);}_0x138e32(_0x4906e1?.[_0x47d3d9(0x2ac)]||'If\x20this\x20email\x20ID\x20is\x20registered,\x20the\x20password\x20has\x20been\x20sent\x20to\x20it.',!![]);}catch(_0x4836a8){_0x138e32(_0x4836a8['message']||String(_0x4836a8),![]);}finally{_0x368d69(_0x47d3d9(0x1f7))[_0x47d3d9(0x294)]=![];}}),_0x368d69('filters')['addEventListener']('click',_0x2aab76=>{const _0x1b5c16=_0x418350,_0x38a87f=_0x2aab76[_0x1b5c16(0x225)]['closest'](_0x1b5c16(0x1f4));if(!_0x38a87f)return;_0x555f80=_0x38a87f[_0x1b5c16(0x1cc)]['f'],_0x1b52d8();}),_0x368d69(_0x418350(0x13c))['addEventListener'](_0x418350(0x137),()=>{const _0x164949=_0x418350;if(_0x5737eb)history[_0x164949(0x22e)]();else _0x55902f(_0x568e06,null,!![]);}),_0x368d69(_0x418350(0x243))[_0x418350(0x2e5)](_0x418350(0x2a3),()=>_0x1ef469()),_0x368d69('desig')['addEventListener'](_0x418350(0x2ff),()=>_0x1b52d8()),_0x368d69('date')[_0x418350(0x2e5)](_0x418350(0x2ff),()=>{const _0x47fc81=_0x418350;let _0x4d7e64=_0x368d69(_0x47fc81(0x1db))[_0x47fc81(0x21c)];if(!_0x4d7e64)return;if(_0x4d7e64>_0x4839ee())_0x4d7e64=_0x4839ee();_0x55902f(_0x4d7e64,_0x17e6d1()['s'],![]);}),_0x368d69(_0x418350(0x2c5))['addEventListener'](_0x418350(0x137),()=>_0x55902f(_0x5282fa(_0x3459d4(),-0x1),_0x17e6d1()['s'],!![])),_0x368d69('nextBtn')[_0x418350(0x2e5)](_0x418350(0x137),()=>{const _0xd7fdc9=_0x5282fa(_0x3459d4(),0x1);if(_0xd7fdc9<=_0x4839ee())_0x55902f(_0xd7fdc9,_0x17e6d1()['s'],!![]);}),_0x368d69('todayBtn')[_0x418350(0x2e5)](_0x418350(0x137),()=>_0x55902f(_0x4839ee(),_0x17e6d1()['s'],!![])),_0x368d69(_0x418350(0x269))[_0x418350(0x2e5)]('click',()=>_0x1eced4(![]));function _0x44d45a(){clearInterval(_0x149573),_0x149573=setInterval(()=>{const _0x32d6e1=_0x2a47;if(document['visibilityState']!==_0x32d6e1(0x291))return;if(_0x17e6d1()['m']){_0x58f888(!![]);return;}if(_0x3459d4()===_0x4839ee())_0x1eced4(!![]);else _0x1430e1();},_0x2860b6*0x3e8);}document['addEventListener'](_0x418350(0x1ad),()=>{const _0x39b18c=_0x418350;if(document[_0x39b18c(0x2f3)]==='visible'&&_0x3459d4()===_0x4839ee()&&(!_0x5c12f9||Date[_0x39b18c(0x1d1)]()-_0x5c12f9[_0x39b18c(0x229)]()>_0x2860b6*0x3e8))_0x1eced4(!![]);});let _0x1c948f=null,_0x2f97b6=[],_0x24898f=new Set();const _0x4ceddb={'master':_0x418350(0x131),'ceo':_0x418350(0x192),'hr':'HR','showroom_manager':'Showroom\x20manager','team_manager':_0x418350(0x1f0)},_0x217865=_0x4f0759=>new Date(_0x4f0759)[_0x418350(0x28c)](_0x418350(0x234),{'timeZone':_0x418350(0x24d),'day':'numeric','month':_0x418350(0x26b),'hour':_0x418350(0x15c),'minute':_0x418350(0x2c0)});async function _0x57cab0(){const _0x3ae72c=_0x418350,{data:_0x249942,error:_0x182526}=await _0x4fb4a5[_0x3ae72c(0x19e)](_0x3ae72c(0x193));if(_0x182526)return _0x1c948f=null,_0x182526;return _0x1c948f=_0x249942,null;}async function _0x27c916(){const _0x2fc544=_0x418350,_0x3c3b42=await _0x57cab0();_0x368d69(_0x2fc544(0x2e8))['classList']['toggle'](_0x2fc544(0x1c9),!_0x3c3b42);if(_0x3c3b42){_0x368d69(_0x2fc544(0x2e8))[_0x2fc544(0x303)]=_0x37337b(_0x3c3b42)?_0x55cca0[_0x2fc544(0x2c8)]===_0x2fc544(0x166)?_0x2fc544(0x25d):'Messages\x20are\x20not\x20switched\x20on\x20yet.\x20Please\x20ask\x20the\x20master\x20admin.':'Could\x20not\x20load:\x20'+_0x3c3b42['message'],_0x368d69(_0x2fc544(0x20a))[_0x2fc544(0x230)][_0x2fc544(0x1d8)](_0x2fc544(0x1c9)),_0x368d69('msgList')[_0x2fc544(0x2ea)]='';return;}_0x367129(),await _0x58f888(![]);}function _0x367129(){const _0x13129c=_0x418350,_0x1a4639=_0x1c948f;_0x368d69(_0x13129c(0x20a))[_0x13129c(0x230)]['toggle'](_0x13129c(0x1c9),!_0x1a4639?.[_0x13129c(0x148)]);if(!_0x1a4639?.['can_send'])return;const _0x5f4747=Number(_0x1a4639[_0x13129c(0x26f)]||0x0);_0x368d69('msgScopeText')[_0x13129c(0x303)]=(_0x1a4639[_0x13129c(0x2c8)]===_0x13129c(0x277)?_0x13129c(0x171)+_0x1a4639[_0x13129c(0x154)]:_0x1a4639[_0x13129c(0x2c8)]===_0x13129c(0x1d7)?_0x13129c(0x276):_0x1a4639['role']==='hr'?'To\x20the\x20staff\x20of\x20your\x20showrooms':'To\x20all\x20staff,\x20or\x20the\x20showrooms\x20you\x20choose')+(_0x13129c(0x237)+_0x5f4747+_0x13129c(0x28d)+Number(_0x1a4639['phones']||0x0)+'\x20with\x20the\x20new\x20app\x20for\x20notifications.'),_0x368d69(_0x13129c(0x189))['classList'][_0x13129c(0x2bb)](_0x13129c(0x1c9),!_0x1a4639[_0x13129c(0x175)]);if(_0x1a4639[_0x13129c(0x175)]){const _0x5cb4dc=new Set((_0x1a4639['showrooms']||[])[_0x13129c(0x1ed)](_0x5d00e8=>Number(_0x5d00e8['id'])));_0x24898f=new Set([..._0x24898f][_0x13129c(0x24a)](_0x21cad3=>_0x5cb4dc[_0x13129c(0x252)](_0x21cad3))),_0x368d69(_0x13129c(0x201))[_0x13129c(0x2ea)]=_0x13129c(0x2d4)+(_0x24898f[_0x13129c(0x1a0)]?'':'on')+'\x22>'+((_0x1a4639[_0x13129c(0x2c8)]==='hr'?_0x13129c(0x159):'All\x20staff')+'<b>'+_0x5f4747+_0x13129c(0x2fc))+(_0x1a4639['showrooms']||[])[_0x13129c(0x1ed)](_0xeb3621=>_0x13129c(0x1fd)+_0xeb3621['id']+'\x22\x20class=\x22'+(_0x24898f['has'](Number(_0xeb3621['id']))?'on':'')+'\x22>'+(_0x200bca(_0xeb3621['name'])+'<b>'+_0xeb3621[_0x13129c(0x2af)]+_0x13129c(0x2fc)))[_0x13129c(0x233)]('');}_0x368d69(_0x13129c(0x23f))[_0x13129c(0x2ea)]=_0x1a4639['urgent']?_0x13129c(0x1c1):_0x13129c(0x296);}_0x368d69(_0x418350(0x201))[_0x418350(0x2e5)](_0x418350(0x137),_0x38015f=>{const _0x33bab2=_0x418350,_0x4a3a22=_0x38015f[_0x33bab2(0x225)][_0x33bab2(0x168)](_0x33bab2(0x1dd));if(!_0x4a3a22)return;if(_0x4a3a22[_0x33bab2(0x1cc)][_0x33bab2(0x15d)]===_0x33bab2(0x251))_0x24898f['clear']();else{const _0x54c3cc=Number(_0x4a3a22[_0x33bab2(0x1cc)][_0x33bab2(0x15d)]);if(_0x24898f[_0x33bab2(0x252)](_0x54c3cc))_0x24898f['delete'](_0x54c3cc);else _0x24898f['add'](_0x54c3cc);}_0x367129();}),_0x368d69(_0x418350(0x271))[_0x418350(0x2e5)](_0x418350(0x2a3),()=>{const _0x1ebf2d=_0x418350;_0x368d69(_0x1ebf2d(0x302))['textContent']=_0x368d69(_0x1ebf2d(0x271))['value'][_0x1ebf2d(0x1bc)];}),_0x368d69(_0x418350(0x2be))[_0x418350(0x2e5)](_0x418350(0x137),async()=>{const _0x214f7e=_0x418350,_0x1e94cc=_0x1c948f,_0xb4ad9=(_0x1c0180,_0x1b6679)=>{const _0x590ad7=_0x2a47;_0x368d69(_0x590ad7(0x292))[_0x590ad7(0x303)]=_0x1c0180,_0x368d69(_0x590ad7(0x292))[_0x590ad7(0x1d9)]=_0x1b6679?_0x590ad7(0x1ae):_0x590ad7(0x208);};if(!_0x1e94cc?.[_0x214f7e(0x148)])return;const _0xd29e43=_0x368d69(_0x214f7e(0x219))[_0x214f7e(0x21c)][_0x214f7e(0x15b)]()[_0x214f7e(0x1b9)](/\s+/g,'\x20'),_0x532179=_0x368d69(_0x214f7e(0x271))[_0x214f7e(0x21c)][_0x214f7e(0x15b)]();if(_0xd29e43[_0x214f7e(0x1bc)]<0x2)return _0xb4ad9(_0x214f7e(0x267),![]);if(_0x532179[_0x214f7e(0x1bc)]<0x2)return _0xb4ad9(_0x214f7e(0x249),![]);const _0x54c6eb=_0x1e94cc[_0x214f7e(0x175)]?[..._0x24898f]:[],_0x49a6bd=_0x54c6eb['length']?(_0x1e94cc[_0x214f7e(0x29a)]||[])['filter'](_0x11e6e3=>_0x54c6eb[_0x214f7e(0x255)](Number(_0x11e6e3['id'])))['reduce']((_0x1dfd0b,_0x2f5164)=>_0x1dfd0b+Number(_0x2f5164['staff']||0x0),0x0):Number(_0x1e94cc[_0x214f7e(0x26f)]||0x0);if(!confirm(_0x214f7e(0x1a3)+_0xd29e43+_0x214f7e(0x2f5)+_0x49a6bd+'\x20staff\x20now?'+(_0x1e94cc[_0x214f7e(0x2bc)]?_0x214f7e(0x1ba):'')))return;_0x368d69(_0x214f7e(0x2be))[_0x214f7e(0x294)]=!![],_0xb4ad9(_0x49a6bd>0x64?_0x214f7e(0x2f2):'Sending…',!![]);try{const {data:_0x30cd9d,error:_0x5966a5}=await _0x4fb4a5[_0x214f7e(0x2c6)][_0x214f7e(0x190)](_0x214f7e(0x1fa),{'body':{'action':_0x214f7e(0x1ca),'title':_0xd29e43,'message':_0x532179,'showroom_ids':_0x54c6eb}});if(_0x5966a5){let _0x4fc7b4=_0x5966a5[_0x214f7e(0x2ac)];try{_0x4fc7b4=(await _0x5966a5[_0x214f7e(0x211)][_0x214f7e(0x134)]())?.['error']||_0x4fc7b4;}catch(_0xb4d442){if(/Failed to send|not found|404/i[_0x214f7e(0x1f5)](_0x4fc7b4))_0x4fc7b4=_0x214f7e(0x2f0);}throw new Error(_0x4fc7b4);}_0xb4ad9((_0x214f7e(0x23b)+_0x30cd9d[_0x214f7e(0x2b0)]+_0x214f7e(0x2cf)+(_0x30cd9d[_0x214f7e(0x2d0)]||''))[_0x214f7e(0x15b)](),_0x30cd9d[_0x214f7e(0x295)]!==![]),_0x368d69(_0x214f7e(0x219))[_0x214f7e(0x21c)]='',_0x368d69(_0x214f7e(0x271))[_0x214f7e(0x21c)]='',_0x368d69(_0x214f7e(0x302))[_0x214f7e(0x303)]='0',_0x24898f[_0x214f7e(0x24c)](),await _0x57cab0(),_0x367129(),await _0x58f888(!![]);}catch(_0x42818c){_0xb4ad9(_0x42818c[_0x214f7e(0x2ac)]||String(_0x42818c),![]);}finally{_0x368d69('msgSendBtn')[_0x214f7e(0x294)]=![];}});async function _0x58f888(_0x2c5fa0){const _0x36a2a5=_0x418350,{data:_0x1be8b9,error:_0x3c00b8}=await _0x4fb4a5[_0x36a2a5(0x19e)](_0x36a2a5(0x17d),{'p_limit':0x64});if(_0x3c00b8){if(!_0x2c5fa0&&!_0x37337b(_0x3c00b8))_0x368d69(_0x36a2a5(0x21a))[_0x36a2a5(0x2ea)]=_0x36a2a5(0x2a9)+_0x200bca(_0x36a2a5(0x297)+_0x3c00b8[_0x36a2a5(0x2ac)])+_0x36a2a5(0x1de);return;}_0x2f97b6=_0x1be8b9||[],_0x368d69(_0x36a2a5(0x2e2))['textContent']=['ceo',_0x36a2a5(0x166)][_0x36a2a5(0x255)](_0x1c948f?.[_0x36a2a5(0x2c8)])?'Messages\x20sent\x20(by\x20everyone)':'Messages\x20I\x20sent',_0x368d69(_0x36a2a5(0x21a))['innerHTML']=_0x2f97b6[_0x36a2a5(0x1ed)](_0x3d4c65=>{const _0x5a5831=_0x36a2a5,_0x382256=_0x3d4c65[_0x5a5831(0x2b0)]&&_0x3d4c65[_0x5a5831(0x238)]>=_0x3d4c65[_0x5a5831(0x2b0)]?_0x5a5831(0x202):_0x3d4c65[_0x5a5831(0x238)]?_0x5a5831(0x1ea):_0x5a5831(0x140);return _0x5a5831(0x160)+_0x200bca(_0x3d4c65[_0x5a5831(0x1c0)])+_0x5a5831(0x2f1)+_0x200bca(_0x217865(_0x3d4c65[_0x5a5831(0x205)]))+_0x5a5831(0x161)+_0x200bca(_0x3d4c65[_0x5a5831(0x290)][_0x5a5831(0x1bc)]>0xf0?_0x3d4c65[_0x5a5831(0x290)][_0x5a5831(0x20c)](0x0,0xef)+'…':_0x3d4c65[_0x5a5831(0x290)])+_0x5a5831(0x174)+_0x200bca(_0x3d4c65['sender_name'])+'\x20('+_0x200bca(_0x4ceddb[_0x3d4c65[_0x5a5831(0x27f)]]||_0x3d4c65[_0x5a5831(0x27f)])+_0x5a5831(0x2d1)+_0x200bca(_0x3d4c65['audience'])+(_0x3d4c65[_0x5a5831(0x2bc)]?'\x20·\x20&#128276;\x20ringtone':'')+_0x5a5831(0x2fd)+_0x382256+'\x22>Seen\x20'+_0x3d4c65['seen']+'\x20of\x20'+_0x3d4c65[_0x5a5831(0x2b0)]+_0x5a5831(0x2c2)+(_0x3d4c65[_0x5a5831(0x199)]!=null?'<span\x20class=\x22badge\x20b-grey\x22\x20title=\x22'+_0x200bca(_0x3d4c65[_0x5a5831(0x176)]||'')+'\x22>Phones\x20'+(_0x3d4c65[_0x5a5831(0x17c)]??0x0)+'\x20of\x20'+_0x3d4c65[_0x5a5831(0x199)]+'</span>':'')+_0x5a5831(0x248)+_0x3d4c65['id']+'\x22>Who\x20has\x20seen\x20it</button>\x0a\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20</div>\x0a\x20\x20\x20\x20\x20\x20\x20\x20</div>';})[_0x36a2a5(0x233)]('')||_0x36a2a5(0x1df);}_0x368d69(_0x418350(0x21a))[_0x418350(0x2e5)](_0x418350(0x137),async _0x4808f0=>{const _0x5e387f=_0x418350,_0xaf38e7=_0x4808f0[_0x5e387f(0x225)][_0x5e387f(0x168)](_0x5e387f(0x207));if(!_0xaf38e7)return;const _0x76345f=_0x2f97b6[_0x5e387f(0x28a)](_0x5159a3=>String(_0x5159a3['id'])===_0xaf38e7['dataset'][_0x5e387f(0x13e)]);if(!_0x76345f)return;_0x368d69('msgDlgTitle')[_0x5e387f(0x303)]=_0x76345f[_0x5e387f(0x1c0)],_0x368d69(_0x5e387f(0x242))[_0x5e387f(0x303)]=_0x76345f[_0x5e387f(0x290)]+'\x0a\x0aFrom\x20'+_0x76345f['sender_name']+_0x5e387f(0x250)+_0x76345f['audience']+',\x20'+_0x217865(_0x76345f[_0x5e387f(0x205)])+'.',_0x368d69('msgDlgBody')[_0x5e387f(0x2ea)]=_0x5e387f(0x1a8),_0x368d69(_0x5e387f(0x235))[_0x5e387f(0x1ee)]();try{const {data:_0x58709a,error:_0x4834d3}=await _0x4fb4a5['rpc'](_0x5e387f(0x2a0),{'p_message_id':_0x76345f['id']});if(_0x4834d3)throw _0x4834d3;const _0x1778d4=(_0x58709a||[])['filter'](_0xd7c972=>_0xd7c972[_0x5e387f(0x19d)]),_0x44f980=(_0x58709a||[])[_0x5e387f(0x24a)](_0x2c8f15=>!_0x2c8f15[_0x5e387f(0x19d)]),_0x34425d=_0x18d68b=>'<li><span>'+_0x200bca(_0x18d68b[_0x5e387f(0x26d)])+_0x5e387f(0x2de)+_0x200bca(_0x18d68b['showroom_name']||'')+'</span></span>'+(_0x5e387f(0x1d5)+(_0x18d68b['seen_at']?_0x200bca(_0x217865(_0x18d68b[_0x5e387f(0x19d)])):_0x18d68b[_0x5e387f(0x2e6)]?'not\x20yet':_0x5e387f(0x2a4))+_0x5e387f(0x1fe));_0x368d69(_0x5e387f(0x173))['innerHTML']='<b>Seen\x20('+_0x1778d4[_0x5e387f(0x1bc)]+')</b><ul\x20class=\x22readers\x22>'+(_0x1778d4['map'](_0x34425d)[_0x5e387f(0x233)]('')||_0x5e387f(0x1d2))+_0x5e387f(0x1cf)+(_0x5e387f(0x147)+_0x44f980[_0x5e387f(0x1bc)]+_0x5e387f(0x181)+(_0x44f980[_0x5e387f(0x1ed)](_0x34425d)['join']('')||'<li\x20class=\x22muted\x22>Everyone\x20has\x20seen\x20it.</li>')+'</ul>');}catch(_0x387b1b){_0x368d69(_0x5e387f(0x173))['innerHTML']=_0x5e387f(0x2a9)+_0x200bca(_0x387b1b[_0x5e387f(0x2ac)]||String(_0x387b1b))+_0x5e387f(0x1de);}}),_0x368d69(_0x418350(0x2bf))['addEventListener'](_0x418350(0x137),()=>_0x368d69('msgDialog')[_0x418350(0x17a)]()),_0x368d69(_0x418350(0x1be))['addEventListener'](_0x418350(0x137),()=>_0x27c916());let _0x47c552=![];_0x368d69(_0x418350(0x268))[_0x418350(0x2e5)](_0x418350(0x137),()=>{const _0x5f4204=_0x418350;if(_0x17e6d1()['m'])return;_0x47c552=!![],history[_0x5f4204(0x194)](null,'',location[_0x5f4204(0x27a)]+location[_0x5f4204(0x243)]+_0x5f4204(0x1e0)),_0x12a9de(),window[_0x5f4204(0x150)]({'top':0x0});}),_0x368d69(_0x418350(0x29d))['addEventListener'](_0x418350(0x137),()=>{const _0x3c4fa4=_0x418350;if(_0x47c552)_0x47c552=![],history[_0x3c4fa4(0x22e)]();else _0x55902f(_0x568e06,null,!![]);});function _0x435c98(_0x3eee5a){const _0x270fc9=_0x418350;clearInterval(_0x149573),LoginSafety[_0x270fc9(0x2e0)][_0x270fc9(0x1eb)](),_0x368d69(_0x270fc9(0x1b8))[_0x270fc9(0x230)]['add'](_0x270fc9(0x1c9)),_0x368d69(_0x270fc9(0x1c4))[_0x270fc9(0x230)]['add'](_0x270fc9(0x1c9)),_0x368d69(_0x270fc9(0x1c5))[_0x270fc9(0x230)][_0x270fc9(0x2cd)]('hidden'),_0x368d69(_0x270fc9(0x1d0))[_0x270fc9(0x303)]=_0x3eee5a||'';}async function _0x40c844(_0x3238f5){const _0x2f0abc=_0x418350;LoginSafety[_0x2f0abc(0x2e0)][_0x2f0abc(0x1eb)](),LoginSafety[_0x2f0abc(0x2e0)]['forget']();try{await _0x4fb4a5[_0x2f0abc(0x25a)][_0x2f0abc(0x2d6)]();}catch(_0x434046){}try{if(_0x3238f5)window[_0x2f0abc(0x23c)][_0x2f0abc(0x1dc)](_0x2f0abc(0x1fc),_0x3238f5);}catch(_0x300aa2){}location['reload']();}const _0x3f0e9=_0x5a9b50=>'You\x20were\x20logged\x20out\x20because\x20the\x20page\x20was\x20not\x20used\x20for\x20'+_0x5a9b50+_0x418350(0x2c7);let _0x149972={'kind':null,'rule':null};_0x368d69(_0x418350(0x179))['addEventListener'](_0x418350(0x137),()=>LoginSafety['manageTwoStep'](_0x368d69(_0x418350(0x2b7)),_0x4fb4a5,{'required':!!_0x149972[_0x418350(0x200)]&&_0x149972[_0x418350(0x200)]!==_0x418350(0x212)&&([_0x418350(0x166),'hr'][_0x418350(0x255)](_0x149972['kind'])||_0x149972[_0x418350(0x200)]===_0x418350(0x251)&&_0x149972['kind']===_0x418350(0x1f2))}));async function _0x2fe07f(){const _0x39f53a=_0x418350;let _0x345ae5;try{const {data:_0x20d95d,error:_0x201ef2}=await _0x4fb4a5[_0x39f53a(0x19e)](_0x39f53a(0x2a7));if(_0x201ef2)throw _0x201ef2;_0x345ae5={'role':_0x20d95d['role'],'name':_0x20d95d['name'],'showroom_ids':(_0x20d95d[_0x39f53a(0x2f6)]||[])[_0x39f53a(0x1ed)](Number),'team_role':_0x20d95d['team_role']??null,'two_step':_0x20d95d[_0x39f53a(0x29e)]||'ok','two_step_kind':_0x20d95d[_0x39f53a(0x231)]??null,'two_step_rule':_0x20d95d['two_step_rule']??null,'live_idle_minutes':_0x20d95d[_0x39f53a(0x216)]===undefined||_0x20d95d[_0x39f53a(0x216)]===null?0x78:Number(_0x20d95d[_0x39f53a(0x216)])};}catch(_0x1be0bd){await _0x4fb4a5[_0x39f53a(0x25a)][_0x39f53a(0x2d6)](),_0x435c98(_0x39f53a(0x28e)+(_0x1be0bd[_0x39f53a(0x2ac)]||_0x1be0bd));return;}if(_0x345ae5['two_step']!=='ok'){clearInterval(_0x149573),_0x368d69('loginView')[_0x39f53a(0x230)][_0x39f53a(0x1d8)](_0x39f53a(0x1c9)),_0x368d69(_0x39f53a(0x1b8))[_0x39f53a(0x230)][_0x39f53a(0x1d8)](_0x39f53a(0x1c9)),_0x368d69(_0x39f53a(0x1c4))[_0x39f53a(0x230)]['remove'](_0x39f53a(0x1c9)),LoginSafety[_0x39f53a(0x14b)](_0x368d69(_0x39f53a(0x1c4)),_0x4fb4a5,_0x345ae5[_0x39f53a(0x29e)],{'onDone':async()=>{const _0x4b9633=_0x39f53a;_0x368d69(_0x4b9633(0x1c4))[_0x4b9633(0x230)][_0x4b9633(0x1d8)](_0x4b9633(0x1c9)),_0x368d69('twoStepView')[_0x4b9633(0x187)](),await _0x2fe07f();},'onLogout':()=>_0x40c844('')});return;}if(LoginSafety[_0x39f53a(0x2e0)][_0x39f53a(0x167)](_0x345ae5['live_idle_minutes'])){await _0x40c844(_0x3f0e9(_0x345ae5['live_idle_minutes']));return;}if(![_0x39f53a(0x1f2),'master','hr','manager'][_0x39f53a(0x255)](_0x345ae5['role'])){await _0x4fb4a5['auth'][_0x39f53a(0x2d6)](),_0x435c98('This\x20login\x20cannot\x20open\x20the\x20live\x20attendance\x20page.\x20Staff\x20use\x20the\x20phone\x20app\x20instead.');return;}_0x55cca0=_0x345ae5;const {data:{user:_0x3fd600}}=await _0x4fb4a5[_0x39f53a(0x25a)][_0x39f53a(0x1b7)]();_0x368d69(_0x39f53a(0x20d))[_0x39f53a(0x303)]=_0x345ae5[_0x39f53a(0x2c8)]===_0x39f53a(0x19c)?(_0x345ae5[_0x39f53a(0x2e9)]||'')+'\x20·\x20'+(_0x345ae5[_0x39f53a(0x28b)]===_0x39f53a(0x277)?_0x39f53a(0x198):_0x39f53a(0x1f0)):(_0x345ae5[_0x39f53a(0x2e9)]?_0x345ae5[_0x39f53a(0x2e9)]+_0x39f53a(0x237):'')+(_0x3fd600?.[_0x39f53a(0x2ae)]||''),_0x368d69(_0x39f53a(0x1e3))[_0x39f53a(0x303)]=_0x345ae5[_0x39f53a(0x2c8)]===_0x39f53a(0x19c)?_0x39f53a(0x146):_0x345ae5[_0x39f53a(0x2c8)]==='hr'?_0x39f53a(0x204):_0x39f53a(0x1c2),_0x368d69(_0x39f53a(0x149))['classList'][_0x39f53a(0x2bb)](_0x39f53a(0x1c9),_0x345ae5['role']===_0x39f53a(0x1f2)),_0x57cab0()[_0x39f53a(0x2da)](()=>_0x368d69(_0x39f53a(0x268))[_0x39f53a(0x230)][_0x39f53a(0x2bb)]('hidden',!_0x1c948f?.['can_send'])),_0x368d69(_0x39f53a(0x1db))['max']=_0x4839ee(),_0x368d69(_0x39f53a(0x1c5))[_0x39f53a(0x230)][_0x39f53a(0x1d8)](_0x39f53a(0x1c9)),_0x368d69('twoStepView')[_0x39f53a(0x230)][_0x39f53a(0x1d8)](_0x39f53a(0x1c9)),_0x368d69(_0x39f53a(0x1b8))['classList'][_0x39f53a(0x2cd)]('hidden'),_0x149972={'kind':_0x345ae5[_0x39f53a(0x231)],'rule':_0x345ae5['two_step_rule']},_0x368d69(_0x39f53a(0x179))[_0x39f53a(0x230)][_0x39f53a(0x2bb)]('hidden',![_0x39f53a(0x166),'hr',_0x39f53a(0x1f2)]['includes'](_0x345ae5['two_step_kind'])),LoginSafety[_0x39f53a(0x2e0)]['start'](_0x345ae5[_0x39f53a(0x216)],()=>_0x40c844(_0x3f0e9(_0x345ae5[_0x39f53a(0x216)]))),_0x568e06=null,_0x12a9de(),_0x44d45a();}_0x368d69('loginForm')[_0x418350(0x2e5)](_0x418350(0x22c),async _0x8e5c08=>{const _0x2617d6=_0x418350;_0x8e5c08['preventDefault']();if(!_0x4fb4a5)return;_0x368d69('loginBtn')[_0x2617d6(0x294)]=!![],_0x368d69(_0x2617d6(0x1d0))['textContent']='';const {error:_0xf7f843}=await _0x4fb4a5[_0x2617d6(0x25a)][_0x2617d6(0x24b)]({'email':_0x1d922e(_0x368d69(_0x2617d6(0x2ae))['value']),'password':_0x368d69(_0x2617d6(0x163))[_0x2617d6(0x21c)]});_0x368d69(_0x2617d6(0x1bb))[_0x2617d6(0x294)]=![];if(_0xf7f843){_0x368d69('loginError')[_0x2617d6(0x303)]=_0x2617d6(0x22d);return;}_0x368d69(_0x2617d6(0x163))[_0x2617d6(0x21c)]='',await _0x2fe07f();}),_0x368d69(_0x418350(0x2ba))[_0x418350(0x2e5)](_0x418350(0x137),()=>_0x40c844('')),((async()=>{const _0x28474a=_0x418350;if(!_0x12fdb1){_0x435c98(_0x28474a(0x145));return;}let _0x228165='';try{_0x228165=window[_0x28474a(0x23c)][_0x28474a(0x155)](_0x28474a(0x1fc))||'',window[_0x28474a(0x23c)][_0x28474a(0x209)](_0x28474a(0x1fc));}catch(_0x58604c){_0x228165='';}const {data:{session:_0x3670a1}}=await _0x4fb4a5[_0x28474a(0x25a)]['getSession']();if(_0x3670a1)await _0x2fe07f();else _0x435c98(_0x228165);})());
   </script>
 </body>
 </html>
